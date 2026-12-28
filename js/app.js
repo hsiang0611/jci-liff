@@ -16,8 +16,8 @@
    * 後端（Apps Script）也有修改時，再把 Schema.gs 的 APP_VERSION 與下面的 MIN_BACKEND_VERSION 改成同一個值；
    * 只改前端畫面時不用動後端，也不會出現「後端還是舊版本」。
    */
-  var APP_VERSION = '2026.12.28.3';
-  var MIN_BACKEND_VERSION = '2026.12.28.3';
+  var APP_VERSION = '2026.12.28.4';
+  var MIN_BACKEND_VERSION = '2026.12.28.4';
   window.APP_VERSION = APP_VERSION;
 
   /**
@@ -224,7 +224,7 @@
     if (t && GENERAL_TITLES.indexOf(t) < 0 && (!tr || tr.officer)) return t;
     return isOfficerRole(m.role) ? m.role : '';
   }
-  var GENERAL_TITLES = ['前會長', '會友', '新會友', '見習會友', '青商二代', 'OB會友'];   // 一般會員的職稱，不算幹部（與後端相同）
+  var GENERAL_TITLES = ['夫人', '前會長', '會友', '新會友', '見習會友', '青商二代', 'OB會友'];   // 一般會員的職稱，不算幹部（與後端相同）
   var ROLE_TO_TITLE = { '會員': '會友', '預備會員': '見習會友', '特友': 'OB會友' };
   /** 角色已經顯示時，職稱跟角色同義就不重複 */
   function extraTitle(title, role) { return title && title !== role && title !== ROLE_TO_TITLE[role] ? title : ''; }
@@ -2219,7 +2219,7 @@
     if (cur && list.indexOf(cur) < 0) list = [cur].concat(list);
     return '<select id="' + id + '" name="title" data-title><option value=""' + (cur ? '' : ' selected') + '>請選擇</option>' +
       list.map(function (t) { return '<option' + (t === cur ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('') +
-      '<option value="__other">其他（自行輸入）</option></select><input name="titleOther" class="title-other" maxlength="40" placeholder="請輸入職稱" aria-label="自行輸入職稱" hidden>';
+      '<option value="__other">其他（自行輸入）</option></select><input name="titleOther" class="title-other" maxlength="40" placeholder="例如：2027財務長/2026理事" aria-label="自行輸入職稱" hidden>';
   }
   function formTitle(form) {
     var el = form.elements.title, v = el ? el.value : '';
@@ -2227,6 +2227,26 @@
   }
   /** 編輯會員時即時試算適用的收費標準；規則與後端 Club.gs 的 duesClassOf_() 相同，存檔後以後端算的為準 */
   function duesPick(m) {
+    function titleForYear(title, role, year, map) {
+      title = title.replace(/[\s　]+/g, '');
+      if (!/\d{2,4}/.test(title)) return title;
+      var segs = title.split(/[\/／、,，;；]+/).map(function (s) {
+        var x = /^(\d{2,4})(?:年度|年)?(.*)$/.exec(s);
+        var y = x ? Number(x[1]) : 0;
+        return { y: y && y < 1911 ? y + 1911 : y, t: x ? x[2] : s };
+      });
+      for (var i = segs.length - 2; i >= 0; i--) if (!segs[i].t) segs[i].t = segs[i + 1].t;   // 2007/2017會長
+      segs = segs.filter(function (s) { return s.t; });
+      var has = function (f) { return segs.filter(f)[0]; };
+      var now = has(function (s) { return s.y === year; }) || has(function (s) { return !s.y; });
+      if (has(function (s) { return /夫人$/.test(s.t); })) return '夫人';
+      if (now) return now.t;
+      if (role && role !== '會長' && role !== '特友' && map[role] && !has(function (s) { return s.t === role; })) return role;
+      if (role === '特友') return 'OB會友';
+      if (has(function (s) { return s.t === '會長' && s.y === year - 1; })) return '輔導會長';
+      if (has(function (s) { return s.t === '會長' && s.y < year; })) return '前會長';
+      return '會友';
+    }
     var meta = S.duesMeta;
     if (!meta || !meta.any) return null;
     var by = {}, map = {};
@@ -2237,7 +2257,7 @@
     if (jy && jy < 1911) jy += 1911;
     var isNew = jy === meta.year && !!by['新會友'] && (!m.role || m.role === '會員');
     var pick = function (cls, how) { return cls === '會友' && isNew ? { cls: '新會友', how: 'join', rule: by['新會友'] } : { cls: cls, how: how, rule: by[cls] }; };
-    var title = String(m.title || '').replace(/[\s　]+/g, '');
+    var title = titleForYear(String(m.title || ''), m.role || '', meta.year, map);
     var names = title ? [[title, 'title'], [m.role, 'role']] : [[m.role, 'role']];
     for (var i = 0; i < names.length; i++) {
       var n = names[i][0], to = n ? map[n] : '';
@@ -2329,7 +2349,7 @@
       field('角色', '<select id="m-role" name="role">' + roles.map(function (r) {
         return '<option' + (r.role === m.role ? ' selected' : '') + '>' + esc(r.role) + '</option>';
       }).join('') + '</select>', '角色決定能看到哪些內容、能使用哪些管理功能', 'm-role') +
-      field('職稱', titleSelect('m-title', m.title), S.duesMeta && S.duesMeta.titles.length ? '清單在試算表的「職稱」工作表，可以自己增減' : '', 'm-title') +
+      field('職稱', titleSelect('m-title', m.title), S.duesMeta && S.duesMeta.titles.length ? '可以寫成「2027財務長/2026理事」，會費依年度取用' : '', 'm-title') +
       '<div id="m-dues-box" aria-live="polite">' + memberDuesBox(m) + '</div>' +
       (S.duesClasses.length ? '<details class="m-except"' + (m.duesClass ? ' open' : '') + '><summary>這位會員要用別的收費標準</summary>' +
         field('會費身分（例外才選）', '<select id="m-dues" name="duesClass"><option value=""' + (!m.duesClass ? ' selected' : '') + '>不指定，依職稱</option>' +
@@ -4788,6 +4808,7 @@
     if (e.target.hasAttribute && e.target.hasAttribute('data-title')) {
       var to = e.target.form.elements.titleOther;
       to.hidden = e.target.value !== '__other';
+      if (!to.hidden && !to.value) to.value = (e.target.querySelector('option[selected]') || {}).value || '';
       if (!to.hidden) to.focus();
     }
     var mform = e.target.closest && e.target.closest('form[data-form="member"], form[data-form="reqCreate"]');
