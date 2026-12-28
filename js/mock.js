@@ -33,9 +33,10 @@ window.Mock = (function () {
   // 算不算幹部：等級在「幹部」以上，管理員除外（與後端 loadRoles_ 相同）
   ROLES.forEach(function (r) { r.officer = r.role !== '管理員' && r.level > 0 && r.level >= BY['幹部'].level; });
   /** 幹部名單用的職稱（與後端 officerTitle_ 相同） */
+  var GENERAL_TITLES = ['前會長', '會友', '新會友', '見習會友', '青商二代', 'OB會友'];
   function officerTitle(m) {
     var t = m.title || '', tr = BY[t];
-    if (t && (!tr || tr.officer)) return t;
+    if (t && GENERAL_TITLES.indexOf(t) < 0 && (!tr || tr.officer)) return t;
     return BY[m.role] && BY[m.role].officer ? m.role : '';
   }
   function levelLabel(lv) {
@@ -83,6 +84,11 @@ window.Mock = (function () {
     d.setHours(h, m || 0, 0, 0);
     return new Date(d.getTime() + days * DAY).toISOString();
   }
+  /** 會務報告用的「11/6(五) 16:00」 */
+  function afDate(days, h, mi) {
+    var d = new Date(at(days, h, mi));
+    return (d.getMonth() + 1) + '/' + d.getDate() + '(' + '日一二三四五六'.charAt(d.getDay()) + ') ' + (h < 10 ? '0' : '') + h + ':' + (mi < 10 ? '0' : '') + mi;
+  }
   function err(code, msg) {
     var e = new Error(msg);
     e.code = code;
@@ -116,13 +122,13 @@ window.Mock = (function () {
         m('M004', '蔡宜蓁', '0912000004', '理事', '理事', '蓁好烘焙坊', '2020', 'U-demo-04', '餐飲', md(21)),
         m('M013', '楊淑芬', '0912000013', '監事', '常務監事', '淑芬中醫診所', '2017', '', '醫療保健', ''),
         m('M014', '何承恩', '0912000014', '法制顧問', '法制顧問', '承恩法律事務所', '2015', '', '法律會計', '1986-02-14'),
-        m('M005', '林志豪', '0912000005', '會員', '', '志豪水電行', '2022', 'U-demo-05', '營造工程', '1993-11-20'),
+        m('M005', '林志豪', '0912000005', '會員', '會友', '志豪水電行', '2022', 'U-demo-05', '營造工程', '1993-11-20'),
         m('M006', '吳佩珊', '0912000006', '幹部', '公關主委', '珊珊花藝', '2023', 'U-demo-06', '零售批發', md(5)),
         m('M007', '黃國明', '0912000007', '特友', '特友會長', '國明茶行', '2008', 'U-demo-07', '零售批發', '1975-05-30'),
-        m('M008', '張雅婷', '0912000008', '預備會員', '', '雅婷設計工作室', '2026', 'U-demo-08', '設計行銷', ''),
+        m('M008', '張雅婷', '0912000008', '預備會員', '見習會友', '雅婷設計工作室', '2026', 'U-demo-08', '設計行銷', ''),
         m('M009', '鄭凱文', '0912000009', '會員', '', '凱文咖啡', '2024', '', '餐飲', '1995-01-05'),
-        m('M010', '劉家瑋', '0912000010', '會員', '', '家瑋保險經紀', '2021', '', '金融保險', ''),
-        m('M011', '許文彥', '0912000011', '特友', '', '文彥土地代書', '2009', 'U-demo-11', '不動產', '1979-09-09')
+        m('M010', '劉家瑋', '0912000010', '會員', '青商二代', '家瑋保險經紀', '2021', '', '金融保險', ''),
+        m('M011', '許文彥', '0912000011', '特友', 'OB主席', '文彥土地代書', '2009', 'U-demo-11', '不動產', '1979-09-09')
       ],
       officers: [
         ['2025', '黃國明', '特友', '會長'], ['2025', '王建宏', '副會長', '副會長'], ['2025', '陳怡君', '秘書長', '秘書長'], ['2025', '李承翰', '財務長', '財務長'], ['2025', '許文彥', '特友', '監事'],
@@ -186,7 +192,9 @@ window.Mock = (function () {
           present: '王建宏、陳怡君、周書豪、蔡宜蓁、李承翰、吳佩珊、林志豪、張雅婷、黃國明', observers: '許文彥、陳冠宇', expected: '11', actual: '9', note: '',
           fileUrl: 'https://drive.google.com/file/d/demo-minutes-11/view', fileName: '第30屆第11次理事會會議紀錄.pdf', audience: '會員', status: '發布', createdBy: '陳怡君', updatedAt: at(-5, 10) },
         { id: 'MT2', year: ROC, term: 30, seq: 12, type: '理事會', title: '第三十屆第十二次理事會', date: at(20, 20), location: '會館會議室', chair: '會長 王建宏', host: '秘書長 陳怡君', recorder: '秘書處',
-          present: '', observers: '', expected: '11', actual: '', note: '', fileUrl: '', fileName: '', audience: '會員', status: '發布', createdBy: '陳怡君', updatedAt: at(-1, 15) },
+          present: '', observers: '', expected: '11', actual: '', note: '', fileUrl: '', fileName: '', audience: '會員', status: '發布', createdBy: '陳怡君', updatedAt: at(-1, 15),
+          affairs: [{ d: afDate(23, 17, 0), c: '兄弟會會長交接\n暨理監事宣誓就職典禮', p: '示範宴會館\n(示範市示範區示範路二段 88 號)', h: '示範國際青年商會' },
+            { d: afDate(27, 18, 30), c: '青商家庭歲末聯歡', p: '會館一樓', h: '龍井國際青年商會' }] },
         { id: 'MT3', year: ROC - 1, term: 29, seq: 2, type: '會員大會', title: '第二十九屆第二次會員大會', date: at(-330, 18, 30), location: '龍井區公所 3 樓禮堂', chair: '會長 黃國明', host: '秘書長 王建宏', recorder: '秘書處',
           present: '', observers: '', expected: '38', actual: '31', note: '', fileUrl: 'https://drive.google.com/file/d/demo-ga-29/view', fileName: '', audience: '會員', status: '發布', createdBy: '王建宏', updatedAt: at(-320, 10) },
         { id: 'MT4', year: ROC, term: 30, seq: 1, type: '籌備會', title: '第三十一屆第一次會長交接典禮籌備會', date: at(-12, 20), location: '會館會議室', chair: '交接籌備會總幹事 蔡宜蓁', host: '秘書長 陳怡君', recorder: '秘書處',
@@ -204,7 +212,8 @@ window.Mock = (function () {
         { id: 'MO2', meetingId: 'MT1', no: '二', subject: '提請通過舉辦「共識營」活動討論案', proposer: '理事 吳佩珊', seconder: '副會長 李承翰',
           explain: '為凝聚會務團隊向心力及找尋共同核心價值，特別舉辦此課程', method: '1. 日期：12 月 27 日(日)\n2. 時間：08:00–17:00\n3. 經費：由新任會長財開', resolution: '照說明及辦法討論後通過' },
         { id: 'MO3', meetingId: 'MT1', no: '三', subject: '提請通過優秀社會青年申請入會見習資格審核案', proposer: '理事 林志豪', seconder: '副會長 李承翰',
-          explain: '依本會章程辦理', method: '1. 繳交見習會費 $3,000 元始得成為本會見習會友\n2. 見習滿三個月並參加三次例會得申請加入本會成為正式會員', resolution: '通過，共 3 位' },
+          explain: '依本會章程辦理', method: '1. 繳交見習會費 $3,000 元始得成為本會見習會友\n2. 見習滿三個月並參加三次例會得申請加入本會成為正式會員', resolution: '通過，共 3 位',
+          table: '姓名｜任職公司｜出生年次｜地址｜推薦人\n申請人甲｜示範人壽｜84｜台中市龍井區示範路 95 巷 11 號｜林志豪\n申請人乙｜示範餐飲｜81｜台中市沙鹿區示範五路 28 號｜蔡宜蓁\n申請人丙｜示範茶飲｜78｜台中市清水區示範路 603 巷 12 號｜蔡宜蓁' },
         { id: 'MO4', meetingId: 'MT1', no: '四', subject: '提請通過「青商家庭中秋聯歡晚會」活動經費收支審核案', proposer: '財務長 周書豪', seconder: '副會長 李承翰',
           explain: '1. 依第九次理事會會議紀錄案由（二）決議辦理\n2. 收支明細及贊助名單詳如附件四、附件五', method: '結餘款 $43,333 元撥入「青商夫人姑爺聯誼」活動使用', resolution: '照辦法通過' },
         { id: 'MO5', meetingId: 'MT1', no: '臨時一', subject: '年終聚餐日期與地點', proposer: '會長 王建宏', seconder: '',
@@ -264,9 +273,9 @@ window.Mock = (function () {
     var cy = new Date().getFullYear();
     // 會費收取標準（116 年度明細）：一種身分一列，項目 → 金額
     var I = function (cls, a, note) { return { year: 116, cls: cls, items: a, note: note || '' }; };
-    db.duesItems = ['會費', '會館基金', '長發基金', '喜慶基金', '理監事自律公約金', '新會員入會費', '見習費', '理監事基金', '中區全國年會', '製作名片', 'OB聯誼基金'];
+    db.duesItems = ['會費', '會館基金', '長發基金', '喜慶基金', '理監事自律公約金', '新會員入會費', '見習費', '理監事基金', '中區全國年會', '製作名片', 'OB聯誼基金', '其他'];
     db.duesStd = [
-      I('會長', { '會費': 14000, '長發基金': 500, '喜慶基金': 2000, '理監事自律公約金': 3000, '理監事基金': 26000, '中區全國年會': 2200, '製作名片': 400 }),
+      I('會長', { '會費': 14000, '長發基金': 500, '喜慶基金': 2000, '理監事自律公約金': 3000, '理監事基金': 26000, '中區全國年會': 2200, '製作名片': 400, '其他': 1000 }),
       I('副會長', { '會費': 14000, '長發基金': 500, '喜慶基金': 2000, '理監事自律公約金': 3000, '理監事基金': 8000, '中區全國年會': 2200, '製作名片': 400 }),
       I('常務監事', { '會費': 14000, '長發基金': 500, '喜慶基金': 2000, '理監事自律公約金': 3000, '理監事基金': 8000, '中區全國年會': 2200, '製作名片': 400 }),
       I('常務監事OB會兄', { '會費': 11000, '長發基金': 500, '喜慶基金': 2000, '理監事自律公約金': 3000, '理監事基金': 8000, '中區全國年會': 2200, '製作名片': 400, 'OB聯誼基金': 3000 }),
@@ -274,17 +283,25 @@ window.Mock = (function () {
       I('理事OB會兄', { '會費': 11000, '長發基金': 500, '喜慶基金': 2000, '理監事自律公約金': 3000, '理監事基金': 3000, '中區全國年會': 2200, '製作名片': 400, 'OB聯誼基金': 3000 }),
       I('監事', { '會費': 14000, '長發基金': 500, '喜慶基金': 2000, '理監事自律公約金': 3000, '理監事基金': 3000, '中區全國年會': 2200, '製作名片': 400 }),
       I('會友', { '會費': 14000, '長發基金': 500, '喜慶基金': 2000 }),
+      I('前會長', { '會費': 14000, '長發基金': 500, '喜慶基金': 2000, '其他': 1000 }),
+      I('輔導會長', { '會費': 14000, '長發基金': 500, '喜慶基金': 2000, '理監事自律公約金': 3000, '理監事基金': 3000, '中區全國年會': 2200, '製作名片': 400, '其他': 1000 }),
       I('新會友', { '會費': 14000, '會館基金': 5000, '長發基金': 500, '喜慶基金': 2000, '新會員入會費': 2000 }),
       I('青商二代', { '會費': 14000, '長發基金': 500, '喜慶基金': 1000 }),
       I('見習會友', { '見習費': 3000 }, '青商二代免收'),
       I('OB主席', { '會費': 7000, '喜慶基金': 2000, 'OB聯誼基金': 13000 }),
-      I('OB會友', { '會費': 7000, '喜慶基金': 2000, 'OB聯誼基金': 3000 })
+      I('OB會友', { '會費': 7000, '喜慶基金': 2000, 'OB聯誼基金': 3000 }),
+      Object.assign(I('法制顧問', {}), { total: 26100 })
     ];
     db.duesDesc = '轉帳：土地銀行龍井分行 012-345-678901，戶名：龍井國際青年商會。轉帳後請告知財務長末五碼。';
-    db.members.filter(function (x) { return x.id === 'M011'; })[0].duesClass = 'OB主席';   // 許文彥：特友，但擔任 OB 主席
-    db.members.filter(function (x) { return x.id === 'M010'; })[0].duesClass = '青商二代';
+    // 職稱 → 收費標準（試算表「職稱」工作表）
+    db.titles = db.duesStd.map(function (r) { return { title: r.cls, cls: r.cls }; }).concat([{ title: '秘書長', cls: '理事' }, { title: '財務長', cls: '理事' }, 
+      { title: '公關主委', cls: '會友' }, { title: '特友會長', cls: 'OB會友' }]);
+    // 已婚會員的另一半
+    var mm2 = (thisMonth < 10 ? '0' : '') + thisMonth, nx = thisMonth % 12 + 1, mm3 = (nx < 10 ? '0' : '') + nx;
+    db.spouses = { M001: { name: '示範會嫂甲', birthday: '1990-' + mm2 + '-08' }, M003: { name: '示範會嫂乙', birthday: '1991-' + mm2 + '-22' }, M013: { name: '示範姑爺丙', birthday: '1986-' + mm3 + '-15' },
+      M007: { name: '示範會嫂丁', birthday: '1978-04-09' }, M006: { name: '', birthday: '' } };
     db.dues = [
-      { year: cy, memberId: 'M001', name: '王建宏', amount: 48100, paidAt: at(-260, 10), method: '轉帳', note: '', recordedBy: '周書豪' },
+      { year: cy, memberId: 'M001', name: '王建宏', amount: 49100, paidAt: at(-260, 10), method: '轉帳', note: '', recordedBy: '周書豪' },
       { year: cy, memberId: 'M002', name: '陳怡君', amount: 16500, paidAt: at(-255, 10), method: '轉帳', note: '', recordedBy: '周書豪' },
       { year: cy, memberId: 'M003', name: '李承翰', amount: 30100, paidAt: at(-250, 10), method: '現金', note: '例會現場', recordedBy: '周書豪' },
       { year: cy, memberId: 'M006', name: '吳佩珊', amount: 16500, paidAt: at(-200, 10), method: '轉帳', note: '', recordedBy: '周書豪' },
@@ -330,24 +347,43 @@ window.Mock = (function () {
     var by = {};
     pick.forEach(function (r) {
       var items = Object.keys(r.items).map(function (k) { return { name: k, amount: r.items[k] }; });
-      if (!by[r.cls]) by[r.cls] = { cls: r.cls, items: items, total: items.reduce(function (a, x) { return a + x.amount; }, 0), note: r.note };
+      if (!by[r.cls]) by[r.cls] = { cls: r.cls, items: items, total: items.reduce(function (a, x) { return a + x.amount; }, 0) || r.total || 0, note: r.note };
     });
     return { byClass: by, list: Object.keys(by).map(function (k) { return by[k]; }), label: label, borrowed: borrowed, any: db.duesStd.length > 0 };
   }
-  var HOW = { set: '會員資料設定', title: '依職稱', join: '入會年度', role: '依角色推定', default: '預設會友' };
+  var HOW = { set: '會員資料設定', title: '依職稱', join: '今年新入會', role: '沒填職稱，依角色推定', default: '預設會友' };
   function duesClassOf(m, rules, year) {
     var by = rules.byClass;
-    if (m.duesClass) return { cls: m.duesClass, how: 'set', rule: by[m.duesClass] || null };
+    if (m.duesClass) return m.duesClass === '免收' ? null : { cls: m.duesClass, how: 'set', rule: by[m.duesClass] || null };
     if (!rules.any) return null;
-    if (m.title && by[m.title]) return { cls: m.title, how: 'title', rule: by[m.title] };
+    var map = {}; db.titles.forEach(function (t) { map[t.title] = t.cls; });
     var jy = Number(m.joinYear) || 0; if (jy && jy < 1911) jy += 1911;
-    if (jy === year && by['新會友'] && (!m.role || m.role === '會員')) return { cls: '新會友', how: 'join', rule: by['新會友'] };
+    var isNew = jy === year && by['新會友'] && (!m.role || m.role === '會員');
+    var names = m.title ? [[m.title, 'title'], [m.role, 'role']] : [[m.role, 'role']];
+    for (var i = 0; i < names.length; i++) {
+      var to = by[map[names[i][0]]] ? map[names[i][0]] : by[names[i][0]] ? names[i][0] : '';
+      if (to) return to === '會友' && isNew ? { cls: '新會友', how: 'join', rule: by['新會友'] } : { cls: to, how: names[i][1], rule: by[to] };
+    }
+    if (isNew) return { cls: '新會友', how: 'join', rule: by['新會友'] };
     var mapped = ROLE_TO_CLS[m.role];
     if (mapped && by[mapped]) return { cls: mapped, how: 'role', rule: by[mapped] };
     if (m.role && by[m.role]) return { cls: m.role, how: 'role', rule: by[m.role] };
     if (mapped || !m.role) return null;
     if (by['會友']) return { cls: '會友', how: 'default', rule: by['會友'] };
     return null;
+  }
+  function planYear() { return new Date().getFullYear() + (new Date().getMonth() + 1 >= 10 ? 1 : 0); }
+  function spouseOut(m) {
+    var s = db.spouses[m.id]; if (!s) return null;
+    var p = s.birthday.split('-');
+    return { name: s.name, birthday: s.birthday, month: Number(p[1]) || 0, day: Number(p[2]) || 0 };
+  }
+  function saveSpouse(m, x) {
+    if (!x) return;
+    if (!x.married) { delete db.spouses[m.id]; return; }
+    if (x.birthday && Number(x.birthday.slice(0, 4)) > new Date().getFullYear() - 15) throw err('INVALID', '配偶生日的年份請填出生年');
+    var old = db.spouses[m.id] || { birthday: '' };
+    db.spouses[m.id] = { name: String(x.name || '').trim(), birthday: x.birthday === undefined ? old.birthday : x.birthday };
   }
   function duesRec(year, id) { return db.dues.filter(function (r) { return r.year === year && r.memberId === id; })[0] || null; }
   function paidOut(r) { return r ? { amount: r.amount, paidAt: r.paidAt, method: r.method, note: r.note, recordedBy: r.recordedBy } : null; }
@@ -423,7 +459,7 @@ window.Mock = (function () {
       uid: c.uid, lineName: c.lineName, picture: '', bound: !!c.member, disabled: c.disabled,
       role: c.roleName, level: c.level, perms: clone(c.perms),
       member: c.member ? { id: c.member.id, name: c.member.name, phone: c.member.phone, title: c.member.title, company: c.member.company, industry: c.member.industry,
-        email: c.member.email, birthday: c.member.birthday, joinYear: c.member.joinYear, phoneConsent: c.member.phoneConsent || '', emailConsent: c.member.emailConsent || '', shop: shopOut(c.member) } : null,
+        email: c.member.email, birthday: c.member.birthday, joinYear: c.member.joinYear, phoneConsent: c.member.phoneConsent || '', emailConsent: c.member.emailConsent || '', spouse: spouseOut(c.member), shop: shopOut(c.member) } : null,
       dues: c.member ? memberDues(c.member) : [],
       attendance: c.member ? memberAttendance(c.member.id, attendanceIndex(new Date().getFullYear())) : null,
       progress: c.member ? progressFor(c.member) : null,
@@ -707,6 +743,8 @@ window.Mock = (function () {
     var o = clone(x);
     o.audienceLevel = audLevel(x.audience);
     if (withMotions !== false) o.motions = motionsOf(x.id);
+    else { delete o.agenda; delete o.affairs; delete o.exports; }
+    if (withMotions !== false) { o.agenda = o.agenda || []; o.affairs = o.affairs || []; o.exports = o.exports || {}; }
     return o;
   }
   function visibleMeetings(c) {
@@ -801,8 +839,8 @@ window.Mock = (function () {
     if (r && r.level > c.level) throw err('FORBIDDEN', '不能修改角色等級比你高的會員');
   }
   function memberOut(m) {
-    var r = BY[m.role];
-    return { id: m.id, name: m.name, phone: m.phone, role: m.role, level: r ? r.level : 0, roleKnown: !!r, title: m.title, company: m.company, email: m.email,
+    var r = BY[m.role], y = planYear(), dc = duesClassOf(m, duesRules(y), y);
+    return { duesCls: dc ? dc.cls : '', duesTotal: dc && dc.rule ? dc.rule.total : 0, duesHow: dc ? dc.how : '', spouse: spouseOut(m), id: m.id, name: m.name, phone: m.phone, role: m.role, level: r ? r.level : 0, roleKnown: !!r, title: m.title, company: m.company, email: m.email,
       joinYear: m.joinYear, duesClass: m.duesClass || '', status: m.status, bound: !!m.lineUid, lineName: m.lineName, boundAt: m.boundAt, note: '' };
   }
   function membersList() {
@@ -828,6 +866,7 @@ window.Mock = (function () {
         polls: visiblePolls(c),
         meetings: meetingsSummary(c),
         duesClasses: c.perms.memberManage || c.perms.duesManage ? db.duesStd.map(function (r) { return r.cls; }) : [],
+        duesMeta: c.perms.memberManage ? (function () { var y = planYear(), r = duesRules(y); return { titles: clone(db.titles), year: y, roc: y - 1911, label: r.label, borrowed: r.borrowed, any: r.any, standards: r.list }; })() : null,
         categories: { event: EVENT_CATS, news: NEWS_CATS, doc: DOC_CATS },
         catColors: { event: catColors('活動'), news: catColors('消息') },
         meetingCategories: MEETING_CATS,
@@ -864,6 +903,7 @@ window.Mock = (function () {
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw err('INVALID', 'Email 格式不正確');
       var b = String(d.birthday || '').trim();
       if (b && (!/^\d{4}-\d{2}-\d{2}$/.test(b) || Date.parse(b) > Date.now())) throw err('INVALID', '生日日期不正確');
+      saveSpouse(c.member, d.spouse);
       Object.assign(c.member, { company: String(d.company || '').trim().slice(0, 60), industry: String(d.industry || '').trim().slice(0, 30), email: email, birthday: b });
       return meOut(ctx());
     },
@@ -1121,6 +1161,8 @@ window.Mock = (function () {
       var rec = { year: year, term: Number(x.term) || '', seq: Number(x.seq) || '', type: x.type || '理事會', title: title, date: x.date || '', location: x.location || '',
         chair: x.chair || '', host: x.host || '', recorder: x.recorder || '', present: x.present || '', observers: x.observers || '', expected: x.expected || '', actual: x.actual || '',
         note: x.note || '', fileUrl: x.fileUrl || '', fileName: x.fileName || '', audience: aud, status: x.status === '草稿' ? '草稿' : '發布', updatedAt: new Date().toISOString() };
+      if (Array.isArray(x.agenda)) rec.agenda = x.agenda.filter(function (a) { return String(a.t || '').trim(); }).slice(0, 40).map(function (a) { return { t: String(a.t).trim().replace(/[:：]\s*$/, ''), c: String(a.c || ''), k: a.k || '' }; });
+      if (Array.isArray(x.affairs)) rec.affairs = x.affairs.filter(function (a) { return String((a.d || '') + (a.c || '') + (a.p || '') + (a.h || '')).trim(); }).slice(0, 30).map(function (a) { return { d: a.d || '', c: a.c || '', p: a.p || '', h: a.h || '' }; });
       var row;
       if (x.id) {
         row = db.meetings.filter(function (y) { return y.id === x.id; })[0];
@@ -1135,7 +1177,7 @@ window.Mock = (function () {
       db.motions = db.motions.filter(function (m) { return m.meetingId !== row.id; });
       motions.forEach(function (m, i) {
         db.motions.push({ id: m.id && oldIds[m.id] ? m.id : 'MO' + uid4(), meetingId: row.id, no: String(m.no || '').trim(), subject: String(m.subject).trim(), proposer: m.proposer || '', seconder: m.seconder || '',
-          explain: m.explain || '', method: m.method || '', resolution: m.resolution || '', sort: i + 1 });
+          explain: m.explain || '', method: m.method || '', resolution: m.resolution || '', table: m.table || '', sort: i + 1 });
       });
       audit(c, x.id ? '修改會議紀錄' : '新增會議紀錄', title, motions.length + ' 個議案');
       return { meeting: meetingOut(row, c) };
@@ -1146,6 +1188,18 @@ window.Mock = (function () {
       db.meetings = db.meetings.filter(function (y) { return y.id !== d.id; });
       db.motions = db.motions.filter(function (m) { return m.meetingId !== d.id; });
       return { id: d.id, deleted: true };
+    },
+    exportMeeting: function (c, d) {
+      var row = db.meetings.filter(function (y) { return y.id === d.id; })[0];
+      if (!row || !meetingVisible(row, c)) throw err('NOT_FOUND', '找不到這場會議');
+      var kind = d.kind === 'minutes' ? 'minutes' : 'agenda';
+      var t = String(row.title || '').replace(/\s+/g, '');
+      var title = String(d.title || '').trim() || (/(議程|記錄|紀錄)$/.test(t) ? t : t + (/會議$/.test(t) ? '' : '會議') + (kind === 'minutes' ? '記錄' : '議程'));
+      var url = 'https://drive.google.com/file/d/demo-export-' + uid4() + '/view';
+      row.exports = row.exports || {};
+      row.exports[kind] = { title: title, docx: url, pdf: url, at: new Date().toISOString(), by: c.member.name, demo: true };
+      audit(c, '輸出會議文件', title, 'Word、PDF（示範）');
+      return { kind: kind, title: title, docx: url, pdf: url, pdfError: '', shared: true, folderUrl: '', demo: true, meeting: meetingOut(row, c) };
     },
     uploadMeetingFile: function (c, d) {
       if (!/^(application\/pdf|image\/(jpeg|png)|application\/msword|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document)$/.test(d.mime || '')) throw err('INVALID', '只能上傳 PDF、JPG、PNG 或 Word 檔');
@@ -1424,6 +1478,12 @@ window.Mock = (function () {
     },
     pushLog: function () { return db.pushlog.slice().reverse().slice(0, 30); },
     members: function () { return membersList(); },
+    spouses: function (c) {
+      if (!c.perms.memberManage && !c.perms.duesManage) throw err('FORBIDDEN', '你的角色沒有這項權限');
+      return { month: new Date().getMonth() + 1, list: db.members.filter(function (m) { return m.status !== '停用' && db.spouses[m.id]; }).map(function (m) {
+        var s = spouseOut(m); return { memberId: m.id, memberName: m.name, title: m.title || m.role, name: s.name, month: s.month, day: s.day };
+      }).sort(function (a, b) { return (a.month || 13) - (b.month || 13) || a.day - b.day; }) };
+    },
     updateMember: function (c, d) {
       var m = db.members.filter(function (x) { return x.id === d.id; })[0];
       if (!m) throw err('NOT_FOUND', '找不到這位會員');
@@ -1437,6 +1497,7 @@ window.Mock = (function () {
       if (d.title !== undefined && d.title !== m.title) { audit(c, '修改會員', m.name + '（' + m.id + '）', '職稱 ' + (m.title || '（空白）') + ' → ' + (d.title || '（空白）')); m.title = d.title; }
       if (d.company !== undefined) m.company = d.company;
       if (d.duesClass !== undefined && (d.duesClass || '') !== (m.duesClass || '')) { audit(c, '修改會員', m.name + '（' + m.id + '）', '會費身分 ' + (m.duesClass || '（空白）') + ' → ' + (d.duesClass || '（空白）')); m.duesClass = d.duesClass || ''; }
+      if (d.spouse) { saveSpouse(m, d.spouse); audit(c, '修改會員', m.name + '（' + m.id + '）', d.spouse.married ? '更新配偶資料' : '移除配偶資料'); }
       return memberOut(m);
     },
     unbindMember: function (c, d) {
@@ -1483,7 +1544,7 @@ window.Mock = (function () {
     prospects: 'viewRegs', officers: 'directory', handover: 'memberManage', saveHonor: 'memberManage', deleteHonor: 'memberManage', schedulePush: 'push', scheduledPushes: 'push', cancelScheduledPush: 'push',
     savePoll: 'newsManage', setPollStatus: 'newsManage', deletePoll: 'newsManage',
     auditLog: 'memberManage', dues: 'duesManage', setDues: 'duesManage', exportAttendance: 'viewRegs',
-    saveMeeting: 'meetingManage', deleteMeeting: 'meetingManage', uploadMeetingFile: 'meetingManage' };
+    saveMeeting: 'meetingManage', deleteMeeting: 'meetingManage', uploadMeetingFile: 'meetingManage', exportMeeting: 'meetingManage' };
 
   var failQueue = [];
   function call(action, data) {

@@ -16,8 +16,8 @@
    * 後端（Apps Script）也有修改時，再把 Schema.gs 的 APP_VERSION 與下面的 MIN_BACKEND_VERSION 改成同一個值；
    * 只改前端畫面時不用動後端，也不會出現「後端還是舊版本」。
    */
-  var APP_VERSION = '2026.11.13.1';
-  var MIN_BACKEND_VERSION = '2026.11.13.1';
+  var APP_VERSION = '2026.12.28.3';
+  var MIN_BACKEND_VERSION = '2026.12.28.3';
   window.APP_VERSION = APP_VERSION;
 
   /**
@@ -64,7 +64,7 @@
     evFilter: 'upcoming', newsCat: '', dirQuery: '', memQuery: '', memFilter: '',
     bindResult: null,
     push: null,
-    meetingsInfo: { count: 0, latest: null }, mtQuery: '', mtDraft: null, duesClasses: []
+    meetingsInfo: { count: 0, latest: null }, mtQuery: '', mtDraft: null, duesClasses: [], duesMeta: null, spQuery: ''
   };
   /** 個人偏好（例如活動用列表或月曆），存在這支手機；讀不到就用預設值 */
   function pref(key, value) {
@@ -221,11 +221,13 @@
   /** 幹部名單用的職稱：自訂職稱優先，沒有就用幹部角色名稱；不是幹部回傳空字串（與後端 officerTitle_ 相同） */
   function officerTitleOf(m) {
     var t = m.title || '', tr = roleInfo(t);
-    if (t && (!tr || tr.officer)) return t;
+    if (t && GENERAL_TITLES.indexOf(t) < 0 && (!tr || tr.officer)) return t;
     return isOfficerRole(m.role) ? m.role : '';
   }
-  /** 角色已經顯示時，職稱跟角色一樣就不重複 */
-  function extraTitle(title, role) { return title && title !== role ? title : ''; }
+  var GENERAL_TITLES = ['前會長', '會友', '新會友', '見習會友', '青商二代', 'OB會友'];   // 一般會員的職稱，不算幹部（與後端相同）
+  var ROLE_TO_TITLE = { '會員': '會友', '預備會員': '見習會友', '特友': 'OB會友' };
+  /** 角色已經顯示時，職稱跟角色同義就不重複 */
+  function extraTitle(title, role) { return title && title !== role && title !== ROLE_TO_TITLE[role] ? title : ''; }
   function perm(k) { return !!(S.me && S.me.perms && S.me.perms[k]); }
   /** 有推播權限、且後端已連接 LINE 官方帳號 */
   function canPush() { return perm('push') && S.pushReady; }
@@ -241,6 +243,7 @@
     user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/>',
     pin: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+    heart: 'M12 20.2s-7.6-4.7-7.6-10.1A4.1 4.1 0 0 1 12 7.8a4.1 4.1 0 0 1 7.6 2.3c0 5.4-7.6 10.1-7.6 10.1z',
     coin: '<circle cx="12" cy="12" r="9"/><path d="M14.6 9.4c-.5-.9-1.5-1.4-2.6-1.4-1.5 0-2.6.8-2.6 2s1 1.7 2.6 2 2.6.9 2.6 2.1-1.1 2-2.6 2c-1.1 0-2.1-.5-2.6-1.4M12 6.5V8M12 16v1.5"/>',
     flag: 'M5.5 21V4M5.5 4h11l-2 4 2 4h-11',
     users: '<circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 5a3.5 3.5 0 0 1 0 7M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/>',
@@ -388,6 +391,7 @@
     S.meetingCategories = d.meetingCategories && d.meetingCategories.length ? d.meetingCategories : ['例會'];
     S.meetingsInfo = d.meetings || { count: 0, latest: null };
     S.duesClasses = d.duesClasses || [];
+    S.duesMeta = d.duesMeta || null;
     if (!keepCache) S.cache = {};
   }
 
@@ -924,11 +928,37 @@
   /* ═════════════ 畫面：會議紀錄（查詢檢索） ═════════════ */
 
   var MT_TYPES = ['理事會', '理監事會', '監事會', '會員大會', '籌備會', '委員會', '其他'];
-  var MO_KEYS = ['no', 'subject', 'proposer', 'seconder', 'explain', 'method', 'resolution'];
+  var MO_KEYS = ['no', 'subject', 'proposer', 'seconder', 'explain', 'method', 'resolution', 'table'];
+  /* 會議程序的固定項目（後端 Schema.gs 的 AGENDA_FULL 也有一份；連不到時用這份）：[項目, 預設內容, 特殊項目] */
+  var JCI_CREED = '我們深信，\n篤信真理可使人類的生命具有意義和目的，\n人類的親愛精神沒有疆域的限制，\n經濟上的公平應由自由的人通過自由企業的途徑獲得之，\n健全的組織應建立在法治的精神上，\n人格是世界上最大的寶藏，服務人群是人生最崇高的工作。';
+  var AG_FULL = [['報告出席人數', '', 'attendance'], ['主席宣佈開會', '', ''], ['朗誦青商信條', JCI_CREED, ''],
+    ['朗誦青商使命', '提供領導才能發展機會 賦權青年人創造積極正向的改變', ''], ['朗誦青商願景', '成為全球具領導性的青年領袖網絡', ''],
+    ['會務報告', '', 'affairs'], ['通過本次會議議程', '', ''], ['報告上次會議紀錄及執行情況', '', ''], ['介紹來賓', '', ''], ['主席致詞', '', ''], ['來賓致詞', '', ''],
+    ['討論事項', '', 'motions'], ['臨時動議', '', 'extra'], ['自由發言', '', ''], ['法制顧問講評', '', ''], ['散會', '', '']];
+  var AG_SHORT_SKIP = ['報告上次會議紀錄及執行情況', '法制顧問講評'];   // 籌備會、委員會沒有這兩項
+  var EXPORT_KINDS = [['agenda', '議程'], ['minutes', '會議記錄']];
 
   function mtKey() { return 'meetings:all'; }
   function mtData() {
     return ensure(mtKey(), function () { return Api.call('meetings', { year: 'all' }); });
+  }
+  /** 某個會議類型的固定程序（每次回傳新的一份，可以直接改） */
+  function mtTemplate(type) {
+    var all = S.cache[mtKey()];
+    var t = all && all.templates && all.templates[type];
+    if (t && t.length) return t.map(function (x) { return { t: x.t, c: x.c || '', k: x.k || '' }; });
+    var short = type === '籌備會' || type === '委員會';
+    return AG_FULL.filter(function (x) { return !short || AG_SHORT_SKIP.indexOf(x[0]) < 0; }).map(function (x) { return { t: x[0], c: x[1], k: x[2] }; });
+  }
+  function agSame(a, b) {
+    var flat = function (l) { return JSON.stringify((l || []).map(function (x) { return [String(x.t || '').trim(), String(x.c || '').trim(), x.k || '']; })); };
+    return flat(a) === flat(b);
+  }
+  /** 文件第二行標題：會議名稱＋會議議程／會議記錄（跟後端 meetingDocTitle_ 同一套規則） */
+  function mtDocTitle(m, kind) {
+    var t = String(m.title || '').replace(/\s+/g, '');
+    if (/(議程|記錄|紀錄)$/.test(t)) return t;
+    return t + (/會議$/.test(t) ? '' : '會議') + (kind === 'minutes' ? '記錄' : '議程');
   }
   function mtFind(id) {
     var keys = Object.keys(S.cache);
@@ -1027,7 +1057,7 @@
   }
   function moLabel(mo, i) {
     if (!mo.no) return '案由(' + cnOf(i + 1) + ')';
-    if (/^(臨時|臨)/.test(mo.no)) return '臨時動議(' + mo.no.replace(/^臨時動議|^臨時|^臨/, '') + ')';
+    if (/^(臨時|臨)/.test(mo.no)) { var n = mo.no.replace(/^臨時動議|^臨時|^臨/, ''); return '臨時動議' + (n ? '(' + n + ')' : ''); }
     return '案由(' + mo.no + ')';
   }
   function cnOf(n) {
@@ -1145,7 +1175,7 @@
     var year = r.b !== '' ? Number(r.b) : null;
     var title = !type ? '會議紀錄' : year === null ? type : type + '　' + yearLabel(year);
     var back = !type ? 'me' : year === null ? 'meetings' : 'meetings/' + encodeURIComponent(type);
-    var add = perm('meetingManage') ? '<button type="button" class="btn btn-small" data-go="meeting-edit/new' + (type ? '?type=' + encodeURIComponent(type) + (year ? '&year=' + year : '') : '') + '">' + icon('plus') + '新增</button>' : '';
+    var add = perm('meetingManage') ? '<button type="button" class="btn btn-small" data-go="meeting-edit/new' + (type ? '?type=' + encodeURIComponent(type) + (year ? '&year=' + year : '') : '') + '">' + icon('plus') + '新增會議</button>' : '';
     var html = topbar({ back: back, title: title, actions: add }) + '<main class="view">';
     if (!d) return html + skeleton(5) + '</main>';
     if (d.__error) return html + errorBlock(d.__error) + '</main>';
@@ -1167,8 +1197,51 @@
     return '<article class="motion' + (target ? ' is-target' : '') + '" id="mo-' + esc(mo.id || i) + '"' + (target ? ' data-scroll-into-view' : '') + '>' +
       '<h3><span class="mt-no">' + esc(moLabel(mo, i)) + '</span>' + esc(mo.subject) + '</h3>' +
       (mo.proposer || mo.seconder ? '<p class="mo-who">' + (mo.proposer ? '提案人：' + esc(mo.proposer) : '') + (mo.seconder ? '　附署人：' + esc(mo.seconder) : '') + '</p>' : '') +
-      sec('說明', mo.explain) + sec('辦法', mo.method) +
+      sec('說明', mo.explain) + sec('辦法', mo.method) + moTable(mo.table) +
       '<div class="mo-res ' + (mo.resolution ? 'is-ok' : 'is-muted') + '"><h4>決議</h4>' + (mo.resolution ? '<div class="prose">' + richText(mo.resolution) + '</div>' : '<p>尚未決議</p>') + '</div></article>';
+  }
+
+  /** 附表文字（一行一列、欄位用 ｜ 隔開）→ 表格 */
+  function moTable(text) {
+    var rows = String(text || '').split('\n').map(function (ln) { return ln.trim(); }).filter(Boolean).map(function (ln) {
+      return ln.replace(/^[｜|]|[｜|]$/g, '').split(/\s*[｜|\t]\s*/);
+    });
+    var cols = rows.reduce(function (a, r) { return Math.max(a, r.length); }, 0);
+    if (!rows.length || cols < 2) return '';
+    var cells = function (r, tag) { var out = ''; for (var i = 0; i < cols; i++) out += '<' + tag + '>' + esc(r[i] || '') + '</' + tag + '>'; return out; };
+    return '<div class="mo-sec"><h4>附表</h4><div class="mo-table-wrap"><table class="mo-tbl"><thead><tr>' + cells(rows[0], 'th') + '</tr></thead><tbody>' +
+      rows.slice(1).map(function (r) { return '<tr>' + cells(r, 'td') + '</tr>'; }).join('') + '</tbody></table></div></div>';
+  }
+  /** 已輸出的議程／會議記錄：Word、PDF 下載連結（看得到這場會議的人都看得到） */
+  function mtDownloads(m) {
+    var ex = m.exports || {};
+    var rows = EXPORT_KINDS.map(function (k) {
+      var e = ex[k[0]];
+      if (!e || (!e.docx && !e.pdf)) return '';
+      return '<div class="mt-dl"><div class="mt-dl-main">' + icon('doc') + '<div><b>' + esc(e.title || k[1]) + '</b><small>' + k[1] + (e.at ? '　' + fmtMD(e.at) + ' 輸出' : '') + '</small></div></div><div class="mt-dl-links">' +
+        (e.demo ? '<span class="tag">示範，沒有實際檔案</span>' :
+          (e.docx ? '<a class="btn btn-ghost btn-small" href="' + esc(e.docx) + '" data-ext aria-label="' + k[1] + ' Word 檔">Word</a>' : '') +
+          (e.pdf ? '<a class="btn btn-ghost btn-small" href="' + esc(e.pdf) + '" data-ext aria-label="' + k[1] + ' PDF">PDF</a>' : '')) + '</div></div>';
+    }).join('');
+    return rows ? '<section class="block"><div class="block-head"><h2>會議文件</h2></div><div class="mt-dls">' + rows + '</div></section>' : '';
+  }
+  function mtAgendaView(m) {
+    var ag = m.agenda || [];
+    if (!ag.length) return '';
+    return '<details class="mt-people mt-agenda"><summary>會議程序（' + ag.length + ' 項）</summary><ul>' + ag.map(function (a, i) {
+      var c = a.c || '';
+      if (a.k === 'attendance') c = '應到 ' + (m.expected || '—') + ' 人　實到 ' + (m.actual || '—') + ' 人' + (c ? '，' + c : '');
+      return '<li><b>' + cnOf(i + 1) + '、' + esc(a.t) + '</b>' + (c ? '<div class="prose">' + richText(c) + '</div>' : '') + '</li>';
+    }).join('') + '</ul></details>';
+  }
+  function mtAffairsView(m) {
+    var af = m.affairs || [];
+    if (!af.length) return '';
+    var br = function (x) { return esc(x || '').replace(/\n/g, '<br>'); };
+    return '<section class="block"><div class="block-head"><h2>會務報告</h2><small class="muted">' + af.length + ' 項</small></div><div class="mt-affairs">' + af.map(function (x) {
+      return '<div class="af-item"><div class="af-date">' + br(String(x.d || '').replace(/^(\S+)\s+(\d{1,2}:\d{2}.*)$/, '$1\n$2')) + '</div><div class="af-main"><b>' + br(x.c) + '</b>' +
+        (x.p ? '<span>' + br(x.p) + '</span>' : '') + (x.h ? '<small>' + esc(String(x.h).replace(/\n/g, '')) + '</small>' : '') + '</div></div>';
+    }).join('') + '</div></section>';
   }
 
   function viewMeeting(r) {
@@ -1199,12 +1272,16 @@
         (m.present ? '<p><b>出席</b>' + esc(m.present) + '</p>' : '') + (m.observers ? '<p><b>列席</b>' + esc(m.observers) + '</p>' : '') + '</details>';
     }
     if (m.fileUrl) html += '<a class="btn btn-ghost btn-block mt-file" href="' + esc(m.fileUrl) + '" data-ext>' + icon('doc') + '開啟會議檔案' + (m.fileName ? '：' + esc(m.fileName) : '') + '</a>';
+    html += mtDownloads(m) + mtAgendaView(m) + mtAffairsView(m);
     var mos = m.motions || [];
     html += '<section class="block"><div class="block-head"><h2>討論事項</h2><small class="muted">' + (mos.length ? mos.length + ' 個議案' : '') + '</small></div>' +
       (mos.length ? mos.map(function (mo, i) { return moCard(mo, i, r.b && (mo.id === r.b || String(i) === r.b)); }).join('') : '<p class="muted">沒有登錄議案。</p>') + '</section>';
     if (m.note) html += '<section class="block"><div class="block-head"><h2>備註</h2></div><div class="prose">' + richText(m.note) + '</div></section>';
     html += '<p class="byline">' + (m.createdBy ? esc(m.createdBy) + '　' : '') + (m.updatedAt ? '更新於 ' + fmtDate(m.updatedAt) : '') + (perm('meetingManage') ? '　' + esc(audienceLabel(m.audience)) + '可看' : '') + '</p>';
     if (perm('meetingManage')) {
+      if (!S.backendOld) html += '<section class="manage"><h2>輸出文件</h2><p class="hint manage-hint">照本會的固定格式產生 Word 和 PDF，存到雲端硬碟。議程的「決議」留白，會議記錄才印出決議。</p><div class="manage-actions">' +
+        '<button type="button" class="btn btn-primary" data-act="mtExport" data-id="' + esc(m.id) + '" data-kind="agenda">' + icon('doc') + '輸出議程</button>' +
+        '<button type="button" class="btn btn-ghost" data-act="mtExport" data-id="' + esc(m.id) + '" data-kind="minutes">' + icon('minutes') + '輸出會議記錄</button></div></section>';
       html += '<section class="manage"><h2>管理這場會議</h2><div class="manage-actions">' +
         '<button type="button" class="btn btn-ghost" data-go="meeting-edit/' + esc(m.id) + '">' + icon('edit') + '編輯</button>' +
         '<button type="button" class="btn btn-ghost is-danger" data-act="deleteMeeting" data-id="' + esc(m.id) + '">' + icon('trash') + '刪除</button></div></section>';
@@ -1212,9 +1289,10 @@
     return html + '</main>';
   }
 
-  /* ── 編輯 ── */
+  /* ── 編輯：照文件的順序一步一步填 ── */
 
-  function blankMotion() { return { id: '', no: '', subject: '', proposer: '', seconder: '', explain: '', method: '', resolution: '' }; }
+  function blankMotion() { return { id: '', no: '', subject: '', proposer: '', seconder: '', explain: '', method: '', resolution: '', table: '' }; }
+  function blankAffair() { return { d: '', c: '', p: '', h: '' }; }
   function mtPristine(d) {
     return !d.title && !d.date && !d.fileUrl && !d.present && (d.motions || []).every(function (x) { return !x.subject && !x.explain && !x.method && !x.resolution; });
   }
@@ -1229,7 +1307,8 @@
     if (r.a === 'new') {
       var preset = r.q || {};
       d = { id: '', year: Number(preset.year) || new Date().getFullYear() - 1911, term: '', seq: '', type: preset.type || '理事會', title: '', date: '', location: '', chair: '', host: '', recorder: '秘書處',
-        present: '', observers: '', expected: '', actual: '', note: '', fileUrl: '', fileName: '', audience: '會員', status: '發布', motions: [blankMotion()] };
+        present: '', observers: '', expected: '', actual: '', note: '', fileUrl: '', fileName: '', audience: '會員', status: '發布', motions: [blankMotion()], affairs: [] };
+      d.agenda = mtTemplate(d.type);
       // 同類型同年度已有會議時，次別預設接下去、屆別沿用
       var all = S.cache[mtKey()];
       if (all && all.meetings) {
@@ -1242,13 +1321,16 @@
       d = JSON.parse(JSON.stringify(m));
       d.motions = (d.motions || []).map(function (x) { return Object.assign(blankMotion(), x); });
       if (!d.motions.length) d.motions.push(blankMotion());
+      d.agenda = d.agenda && d.agenda.length ? d.agenda.map(function (x) { return { t: x.t || '', c: x.c || '', k: x.k || '' }; }) : mtTemplate(d.type);
+      d.affairs = (d.affairs || []).map(function (x) { return Object.assign(blankAffair(), x); });
     }
     d.__for = r.a;
     d.__paste = r.a === 'new';
+    d.__agOpen = !agSame(d.agenda, mtTemplate(d.type));
     S.mtDraft = d;
     return d;
   }
-  /** 把表單目前的內容收回 draft（新增、搬動議案前要先做，打到一半的字才不會不見） */
+  /** 把表單目前的內容收回 draft（新增、搬動項目前要先做，打到一半的字才不會不見） */
   function readMeetingForm(form) {
     var d = S.mtDraft;
     if (!form || !d) return d;
@@ -1258,30 +1340,87 @@
     });
     var dt = form.querySelector('[name="date"]');
     if (dt) d.date = fromInput(dt.value);
+    var val = function (box, k) { var el = box.querySelector('[data-k="' + k + '"]'); return el ? el.value : ''; };
+    if (form.querySelector('[data-ag-list]')) {
+      d.agenda = Array.prototype.map.call(form.querySelectorAll('[data-ag]'), function (row) {
+        return { t: val(row, 't'), c: val(row, 'c'), k: row.getAttribute('data-ag-k') || '' };
+      });
+      var box = form.querySelector('.ag-box');
+      if (box) d.__agOpen = box.open;
+    }
+    if (form.querySelector('[data-af-list]')) {
+      d.affairs = Array.prototype.map.call(form.querySelectorAll('[data-af]'), function (row) {
+        return { d: val(row, 'd'), c: val(row, 'c'), p: val(row, 'p'), h: val(row, 'h') };
+      });
+    }
     var cards = form.querySelectorAll('[data-mo]');
     var list = [];
     Array.prototype.forEach.call(cards, function (card) {
       var mo = blankMotion();
       mo.id = card.getAttribute('data-mo-id') || '';
-      MO_KEYS.forEach(function (k) { var el = card.querySelector('[data-k="' + k + '"]'); if (el) mo[k] = el.value; });
+      MO_KEYS.forEach(function (k) { mo[k] = val(card, k); });
+      var ex = card.querySelector('[data-k="extra"]');
+      mo.no = (ex && ex.checked ? '臨時' : '') + String(mo.no || '').trim().replace(/^臨時動議|^臨時|^臨/, '');
       list.push(mo);
     });
     if (cards.length) d.motions = list;
     return d;
   }
+  /** 上、下、刪除三顆小按鈕（議程項目、會務報告、議案共用） */
+  function rowTools(prefix, i, total, what) {
+    return '<div class="mo-tools">' +
+      '<button type="button" class="iconbtn" data-act="' + prefix + 'Move" data-i="' + i + '" data-d="-1" aria-label="往上"' + (i === 0 ? ' disabled' : '') + '>' + icon('up') + '</button>' +
+      '<button type="button" class="iconbtn" data-act="' + prefix + 'Move" data-i="' + i + '" data-d="1" aria-label="往下"' + (i === total - 1 ? ' disabled' : '') + '>' + icon('down') + '</button>' +
+      '<button type="button" class="iconbtn is-danger" data-act="' + prefix + 'Del" data-i="' + i + '" aria-label="刪除' + what + '">' + icon('trash') + '</button></div>';
+  }
+  function stepHead(n, title, sub) {
+    return '<div class="block-head step-head"><h2><span class="step-no">' + n + '</span>' + title + '</h2>' + (sub ? '<small class="muted">' + sub + '</small>' : '') + '</div>';
+  }
+  var AG_NOTE = {
+    attendance: '自動印出「應到：○ 人　實到：○ 人」，人數在第 3 步填',
+    affairs: '自動印出第 5 步的會務報告表格',
+    motions: '自動印出第 6 步的討論事項',
+    extra: '勾了「臨時動議」的議案會印在這一項下面'
+  };
+  var AG_PH = {
+    attendance: '補充（選填），如：已達法定人數',
+    affairs: '沒有表格時要印的文字（選填）',
+    motions: '沒有議案時可填「無」（選填）',
+    extra: '沒有臨時動議時可填「無」（選填）'
+  };
+  function agRow(a, i, total) {
+    // 高度先照內容估（手機一行約 16 個字），打字時不會只看到半行
+    var rows = Math.min(10, String(a.c || '').split('\n').reduce(function (n, ln) { return n + Math.max(1, Math.ceil(ln.length / 16)); }, 0));
+    return '<div class="ag-row" data-ag="' + i + '" data-ag-k="' + esc(a.k || '') + '"><div class="ag-head"><span class="ag-no">' + cnOf(i + 1) + '、</span>' +
+      '<input data-k="t" value="' + esc(a.t || '') + '" maxlength="60" placeholder="項目名稱" aria-label="第 ' + (i + 1) + ' 項的名稱">' + rowTools('mtAg', i, total, '這一項') + '</div>' +
+      (AG_NOTE[a.k] ? '<p class="ag-note">' + AG_NOTE[a.k] + '</p>' : '') +
+      '<textarea data-k="c" rows="' + rows + '" maxlength="3000" placeholder="' + esc(AG_PH[a.k] || '內容（選填）') + '" aria-label="第 ' + (i + 1) + ' 項的內容">' + esc(a.c || '') + '</textarea></div>';
+  }
+  function afRow(r, i, total) {
+    var id = function (k) { return 'af-' + k + '-' + i; };
+    return '<fieldset class="motion-edit af-row" data-af="' + i + '"><div class="mo-edit-head"><legend>第 ' + (i + 1) + ' 列</legend>' + rowTools('mtAf', i, total, '這一列') + '</div>' +
+      '<div class="field-row"><div class="field"><label for="' + id('d') + '">日期/時間</label><input id="' + id('d') + '" data-k="d" value="' + esc(r.d || '') + '" placeholder="11/6(五) 16:00" maxlength="60"></div>' +
+      '<div class="field"><label for="' + id('h') + '">承辦分會</label><input id="' + id('h') + '" data-k="h" value="' + esc(r.h || '') + '" placeholder="○○國際青年商會" maxlength="60"></div></div>' +
+      '<div class="field"><label for="' + id('c') + '">活動內容</label><textarea id="' + id('c') + '" data-k="c" rows="2" maxlength="200" placeholder="例如：○○青商會長交接暨理監事宣誓就職典禮">' + esc(r.c || '') + '</textarea></div>' +
+      '<div class="field"><label for="' + id('p') + '">地點</label><textarea id="' + id('p') + '" data-k="p" rows="2" maxlength="200" placeholder="餐廳或會館名稱，可以換行再寫地址">' + esc(r.p || '') + '</textarea></div></fieldset>';
+  }
   function moEditCard(mo, i, total) {
     var ta = function (k, label, rows, ph) {
       return '<div class="field"><label for="mo-' + k + '-' + i + '">' + label + '</label><textarea id="mo-' + k + '-' + i + '" data-k="' + k + '" rows="' + rows + '" placeholder="' + esc(ph || '') + '">' + esc(mo[k] || '') + '</textarea></div>';
     };
-    return '<fieldset class="motion-edit" data-mo="' + i + '" data-mo-id="' + esc(mo.id || '') + '"><div class="mo-edit-head"><legend>議案 ' + (i + 1) + '</legend><div class="mo-tools">' +
-      '<button type="button" class="iconbtn" data-act="mtMoMove" data-i="' + i + '" data-d="-1" aria-label="往上"' + (i === 0 ? ' disabled' : '') + '>' + icon('up') + '</button>' +
-      '<button type="button" class="iconbtn" data-act="mtMoMove" data-i="' + i + '" data-d="1" aria-label="往下"' + (i === total - 1 ? ' disabled' : '') + '>' + icon('down') + '</button>' +
-      '<button type="button" class="iconbtn is-danger" data-act="mtMoDel" data-i="' + i + '" aria-label="刪除這個議案">' + icon('trash') + '</button></div></div>' +
-      '<div class="field-row mo-row"><div class="field"><label for="mo-no-' + i + '">案號</label><input id="mo-no-' + i + '" data-k="no" value="' + esc(mo.no || '') + '" placeholder="' + esc(cnOf(i + 1)) + '" maxlength="20"></div>' +
+    var extra = /^臨/.test(mo.no || '');
+    var no = String(mo.no || '').replace(/^臨時動議|^臨時|^臨/, '');
+    return '<fieldset class="motion-edit" data-mo="' + i + '" data-mo-id="' + esc(mo.id || '') + '"><div class="mo-edit-head"><legend>議案 ' + (i + 1) + '</legend>' + rowTools('mtMo', i, total, '這個議案') + '</div>' +
+      '<div class="field-row mo-row"><div class="field"><label for="mo-no-' + i + '">案號</label><input id="mo-no-' + i + '" data-k="no" value="' + esc(no) + '" placeholder="自動" maxlength="20"></div>' +
       '<div class="field grow"><label for="mo-subject-' + i + '">案由</label><textarea id="mo-subject-' + i + '" data-k="subject" rows="3" placeholder="提請通過…討論案" maxlength="500">' + esc(mo.subject || '') + '</textarea></div></div>' +
       '<div class="field-row"><div class="field"><label for="mo-proposer-' + i + '">提案人</label><input id="mo-proposer-' + i + '" data-k="proposer" value="' + esc(mo.proposer || '') + '" placeholder="理事 王○○" maxlength="60"></div>' +
       '<div class="field"><label for="mo-seconder-' + i + '">附署人</label><input id="mo-seconder-' + i + '" data-k="seconder" value="' + esc(mo.seconder || '') + '" placeholder="副會長 林○○" maxlength="60"></div></div>' +
-      ta('explain', '說明', 3, '依…辦理；如附件一') + ta('method', '辦法', 3, '1. 時間：\n2. 地點：\n3. 經費：') + ta('resolution', '決議', 2, '開會後再填，例如「照說明及辦法通過」') +
+      ta('explain', '說明', 3, '依…辦理；如附件一') + ta('method', '辦法', 3, '1. 時間：\n2. 地點：\n3. 經費：') +
+      '<details class="mo-table"' + (mo.table ? ' open' : '') + '><summary>附表（選填，例如入會申請名單）</summary>' +
+      '<textarea id="mo-table-' + i + '" data-k="table" rows="4" maxlength="3000" aria-label="附表" placeholder="姓名｜任職公司｜出生年次｜地址｜推薦人\n王○○｜○○公司｜84｜台中市…｜林○○">' + esc(mo.table || '') + '</textarea>' +
+      '<p class="hint">一行是表格的一列，欄位之間用「｜」隔開（半形 | 也可以），第一行是標題列。印出來會是有框線的表格。</p></details>' +
+      ta('resolution', '決議', 2, '開會後再填，例如「照說明及辦法通過」。議程會留白，會議記錄才印出來') +
+      '<label class="check mo-extra"><input type="checkbox" data-k="extra"' + (extra ? ' checked' : '') + '>這是臨時動議（印在「臨時動議」下面）</label>' +
       '</fieldset>';
   }
 
@@ -1297,46 +1436,168 @@
     }
     var types = MT_TYPES.slice();
     if (d.type && types.indexOf(d.type) < 0) types.unshift(d.type);
-    var html = topbar({ back: isNew ? 'meetings' : 'meeting/' + d.id, title: isNew ? '新增會議紀錄' : '編輯會議紀錄' }) +
-      '<main class="view"><form class="form" data-form="meeting" novalidate><input type="hidden" name="id" value="' + esc(d.id || '') + '">';
-    html += '<details class="paste"' + (d.__paste ? ' open' : '') + '><summary>' + icon('wand') + '貼上議程或紀錄的文字，自動帶入</summary>' +
-      '<p class="hint">把 Word 裡的會議議程或會議紀錄全選、複製，貼到下面再按「解析帶入」。會抓出時間、地點、主席、出席名單，以及每個案由的提案人、說明、辦法、決議。一次貼一場會議就好，附件裡的其他會議請分開新增。</p>' +
+    var html = topbar({ back: isNew ? 'meetings' : 'meeting/' + d.id, title: isNew ? '新增會議' : '編輯會議' }) +
+      '<main class="view"><form class="form mt-form" data-form="meeting" novalidate><input type="hidden" name="id" value="' + esc(d.id || '') + '">';
+    if (S.backendOld) html += '<div class="banner is-muted">後端還沒更新，「會議程序」「會務報告」「附表」暫時存不起來，也還不能輸出文件；其他欄位照常。</div>';
+    html += '<p class="mt-intro">照順序填完 1～7，儲存後就能一鍵輸出本會固定格式的議程（Word、PDF）；開完會回來補上決議，再輸出會議記錄。</p>';
+    html += '<details class="paste"' + (d.__paste ? ' open' : '') + '><summary>' + icon('wand') + '已經有議程或紀錄的文字？貼上來自動帶入</summary>' +
+      '<p class="hint">把 Word 裡的會議議程或會議紀錄全選、複製，貼到下面再按「解析帶入」。會抓出時間、地點、主席、出席名單、會議程序，以及每個案由的提案人、說明、辦法、決議。一次貼一場會議就好，附件裡的其他會議請分開新增。</p>' +
       '<textarea id="mt-paste" rows="6" placeholder="時間：115 年 11 月 5 日(星期四)20:00&#10;地點：本會會館&#10;主席：會長 ○○○　司儀：秘書長 ○○○　記錄：秘書處&#10;…&#10;案由(一)：提請通過…討論案&#10;　（提案人：理事 ○○○　附署人：副會長 ○○○）&#10;　說明：…&#10;　辦法：…&#10;　決議：…"></textarea>' +
       '<button type="button" class="btn btn-ghost" data-act="mtParse">' + icon('wand') + '解析帶入</button></details>';
-    html += field('會議名稱', '<input id="mt-title" name="title" required maxlength="120" value="' + esc(d.title || '') + '" placeholder="例如：第三十屆第十一次理事會">', '', 'mt-title') +
-      '<div class="field-row three">' +
-      field('年度（民國）', '<input id="mt-year" name="year" type="number" inputmode="numeric" min="1" max="200" value="' + esc(d.year || '') + '">', '', 'mt-year') +
-      field('屆別', '<input id="mt-term" name="term" type="number" inputmode="numeric" min="1" max="999" value="' + esc(d.term || '') + '" placeholder="30">', '', 'mt-term') +
-      field('第幾次', '<input id="mt-seq" name="seq" type="number" inputmode="numeric" min="1" max="999" value="' + esc(d.seq || '') + '" placeholder="11">', '', 'mt-seq') + '</div>' +
+
+    // 1 會議
+    html += '<section class="block step">' + stepHead(1, '哪一場會議') +
       '<div class="field-row">' +
       field('會議類型', '<select id="mt-type" name="type">' + types.map(function (c) { return '<option' + (c === d.type ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>', '', 'mt-type') +
-      field('會議時間', '<input id="mt-date" type="datetime-local" name="date" value="' + toInput(d.date) + '">', '', 'mt-date') + '</div>' +
-      field('地點', '<input id="mt-loc" name="location" maxlength="120" value="' + esc(d.location || '') + '" placeholder="本會會館">', '', 'mt-loc') +
-      '<div class="field-row three">' +
+      field('年度（民國）', '<input id="mt-year" name="year" type="number" inputmode="numeric" min="1" max="200" value="' + esc(d.year || '') + '">', '', 'mt-year') + '</div>' +
+      '<div class="field-row">' +
+      field('屆別', '<input id="mt-term" name="term" type="number" inputmode="numeric" min="1" max="999" value="' + esc(d.term || '') + '" placeholder="30">', '', 'mt-term') +
+      field('第幾次', '<input id="mt-seq" name="seq" type="number" inputmode="numeric" min="1" max="999" value="' + esc(d.seq || '') + '" placeholder="11">', '', 'mt-seq') + '</div>' +
+      field('會議名稱', '<input id="mt-title" name="title" required maxlength="120" value="' + esc(d.title || '') + '" placeholder="例如：第三十屆第十一次理事會">', '填了屆別和第幾次會自動命名，可以再改。文件標題會自動加上「會議議程」或「會議記錄」。', 'mt-title') +
+      field('會議時間', '<input id="mt-date" type="datetime-local" name="date" value="' + toInput(d.date) + '">', '', 'mt-date') +
+      field('地點', '<input id="mt-loc" name="location" maxlength="120" value="' + esc(d.location || '') + '" placeholder="本會會館">', '', 'mt-loc') + '</section>';
+
+    // 2 主席、司儀、記錄
+    html += '<section class="block step">' + stepHead(2, '主席、司儀、記錄') +
       field('主席', '<input id="mt-chair" name="chair" maxlength="60" value="' + esc(d.chair || '') + '" placeholder="會長 ○○○">', '', 'mt-chair') +
-      field('司儀', '<input id="mt-host" name="host" maxlength="60" value="' + esc(d.host || '') + '">', '', 'mt-host') +
-      field('記錄', '<input id="mt-rec" name="recorder" maxlength="60" value="' + esc(d.recorder || '') + '">', '', 'mt-rec') + '</div>' +
-      field('出席', '<textarea id="mt-present" name="present" rows="2" maxlength="1000" placeholder="用「、」分隔姓名">' + esc(d.present || '') + '</textarea>', '', 'mt-present') +
-      field('列席', '<textarea id="mt-obs" name="observers" rows="2" maxlength="1000">' + esc(d.observers || '') + '</textarea>', '', 'mt-obs') +
+      '<div class="field-row">' +
+      field('司儀', '<input id="mt-host" name="host" maxlength="60" value="' + esc(d.host || '') + '" placeholder="秘書長 ○○○">', '', 'mt-host') +
+      field('記錄', '<input id="mt-rec" name="recorder" maxlength="60" value="' + esc(d.recorder || '') + '">', '', 'mt-rec') + '</div></section>';
+
+    // 3 出席
+    html += '<section class="block step">' + stepHead(3, '出席、列席') +
       '<div class="field-row">' +
       field('應到人數', '<input id="mt-exp" name="expected" inputmode="numeric" maxlength="10" value="' + esc(d.expected || '') + '">', '', 'mt-exp') +
-      field('實到人數', '<input id="mt-act" name="actual" inputmode="numeric" maxlength="10" value="' + esc(d.actual || '') + '">', '', 'mt-act') + '</div>';
-    html += '<section class="block"><div class="block-head"><h2>討論事項</h2><small class="muted">' + d.motions.length + ' 個議案</small></div>' +
+      field('實到人數', '<input id="mt-act" name="actual" inputmode="numeric" maxlength="10" value="' + esc(d.actual || '') + '" placeholder="開會後填">', '', 'mt-act') + '</div>' +
+      field('出席', '<textarea id="mt-present" name="present" rows="2" maxlength="1000" placeholder="開會後填，用「、」分隔姓名">' + esc(d.present || '') + '</textarea>', '', 'mt-present') +
+      field('列席', '<textarea id="mt-obs" name="observers" rows="2" maxlength="1000" placeholder="開會後填">' + esc(d.observers || '') + '</textarea>', '', 'mt-obs') + '</section>';
+
+    // 4 會議程序
+    var changed = !agSame(d.agenda, mtTemplate(d.type));
+    html += '<section class="block step">' + stepHead(4, '會議程序', d.agenda.length + ' 項') +
+      '<p class="ag-flow">' + d.agenda.map(function (a, i) { return '<span>' + cnOf(i + 1) + '、' + esc(a.t || '（未命名）') + '</span>'; }).join('') + '</p>' +
+      '<details class="ag-box"' + (d.__agOpen ? ' open' : '') + '><summary>' + (changed ? '程序已調整，點這裡繼續修改' : '沿用「' + esc(d.type) + '」的固定程序。要改順序、增減項目或填內容，點這裡') + '</summary>' +
+      '<p class="hint ag-hint">項目會自動編號一、二、三…。議程的內容通常留白；開完會要輸出會議記錄前，再到各項填「略」「無」「無異議認可」等。</p>' +
+      '<div data-ag-list>' + d.agenda.map(function (a, i) { return agRow(a, i, d.agenda.length); }).join('') + '</div>' +
+      '<div class="ag-actions"><button type="button" class="btn btn-ghost" data-act="mtAgAdd">' + icon('plus') + '新增一項</button>' +
+      '<button type="button" class="btn btn-ghost" data-act="mtAgReset"' + (changed ? '' : ' disabled') + '>還原成固定程序</button></div></details></section>';
+
+    // 5 會務報告
+    html += '<section class="block step">' + stepHead(5, '會務報告', d.affairs.length ? d.affairs.length + ' 列' : '選填') +
+      '<p class="hint step-hint">近期要參加的活動，印出來是「日期/時間、活動內容、地點、承辦分會」四欄的表格。</p>' +
+      '<div data-af-list>' + d.affairs.map(function (x, i) { return afRow(x, i, d.affairs.length); }).join('') + '</div>' +
+      '<div class="ag-actions"><button type="button" class="btn btn-ghost" data-act="mtAfAdd">' + icon('plus') + '新增一列</button>' +
+      '<button type="button" class="btn btn-ghost" data-act="mtAfImport">' + icon('calendar') + '帶入本會近期活動</button></div></section>';
+
+    // 6 討論事項
+    html += '<section class="block step">' + stepHead(6, '討論事項', d.motions.length + ' 個議案') +
       d.motions.map(function (mo, i) { return moEditCard(mo, i, d.motions.length); }).join('') +
       '<button type="button" class="btn btn-ghost btn-block" data-act="mtMoAdd">' + icon('plus') + '新增議案</button></section>';
-    html += field('備註', '<textarea id="mt-note" name="note" rows="2" maxlength="2000" placeholder="臨時動議、自由發言摘要等（選填）">' + esc(d.note || '') + '</textarea>', '', 'mt-note');
-    html += '<div class="field"><label for="mt-filepick">會議檔案（PDF）</label>' +
+
+    // 7 其他
+    html += '<section class="block step">' + stepHead(7, '附件與公開範圍') +
+      field('備註', '<textarea id="mt-note" name="note" rows="2" maxlength="2000" placeholder="只在 App 裡顯示，不會印在文件上（選填）">' + esc(d.note || '') + '</textarea>', '', 'mt-note') +
+      '<div class="field"><label for="mt-filepick">會議檔案（選填）</label>' +
       (d.fileUrl ? '<div class="mt-filebox"><a href="' + esc(d.fileUrl) + '" data-ext>' + icon('doc') + esc(d.fileName || '已附上檔案') + '</a><button type="button" class="linkbtn is-danger-text" data-act="mtFileClear">移除</button></div>' : '') +
       '<input type="hidden" name="fileUrl" value="' + esc(d.fileUrl || '') + '"><input type="hidden" name="fileName" value="' + esc(d.fileName || '') + '">' +
-      '<input id="mt-filepick" type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,application/pdf,image/jpeg,image/png" data-mt-file><p id="mt-file-status" class="hint">' + (d.fileUrl ? '要換檔案就再選一次。' : '選擇檔案後會上傳到本會的 Google 雲端硬碟「會議紀錄」資料夾，並自動設定「知道連結的人可檢視」。10MB 以內。') + '</p></div>';
-    html += field('誰看得到', '<select id="mt-aud" name="audience">' + audienceOptions(d.audience) + '</select>', '', 'mt-aud') +
+      '<input id="mt-filepick" type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,application/pdf,image/jpeg,image/png" data-mt-file><p id="mt-file-status" class="hint">' + (d.fileUrl ? '要換檔案就再選一次。' : '附件、簽到表掃描檔等。選擇後會上傳到本會的 Google 雲端硬碟「會議紀錄」資料夾。10MB 以內。') + '</p></div>' +
+      field('誰看得到', '<select id="mt-aud" name="audience">' + audienceOptions(d.audience) + '</select>', '', 'mt-aud') +
       '<fieldset class="field"><legend>狀態</legend><div class="radios">' +
       '<label><input type="radio" name="status" value="發布"' + (d.status !== '草稿' ? ' checked' : '') + '>發布</label>' +
-      '<label><input type="radio" name="status" value="草稿"' + (d.status === '草稿' ? ' checked' : '') + '>草稿</label></div></fieldset>' +
-      '<div class="form-actions"><button type="submit" class="btn btn-primary btn-block">' + (isNew ? '新增會議紀錄' : '儲存變更') + '</button></div>' +
+      '<label><input type="radio" name="status" value="草稿"' + (d.status === '草稿' ? ' checked' : '') + '>草稿（只有管理的幹部看得到）</label></div></fieldset></section>';
+
+    html += '<div class="form-actions mt-save"><p class="hint">輸出的 Word 和 PDF 會存到雲端硬碟，會議頁面也會出現下載連結。議程的「決議」留白；會議記錄會印出決議。</p>' +
+      (S.backendOld ? '' :
+      '<button type="button" class="btn btn-primary btn-block" data-act="mtSaveExport" data-kind="agenda">' + icon('doc') + '儲存並輸出議程</button>' +
+      '<button type="button" class="btn btn-ghost btn-block" data-act="mtSaveExport" data-kind="minutes">' + icon('minutes') + '儲存並輸出會議記錄</button>') +
+      '<button type="submit" class="btn btn-ghost btn-block">只儲存，先不輸出</button></div>' +
       (isNew ? '' : '<button type="button" class="btn btn-ghost is-danger btn-block" data-act="deleteMeeting" data-id="' + esc(d.id) + '">' + icon('trash') + '刪除這場會議</button>') +
       '</form></main>';
     return html;
+  }
+
+  /** 屆別、第幾次、類型 → 「第三十屆第十一次理事會」；組不出來就回空字串 */
+  function mtAutoTitle(d) {
+    var term = Number(d.term), seq = Number(d.seq);
+    if (!term || !seq || !d.type || ['其他', '籌備會', '委員會'].indexOf(d.type) >= 0) return '';
+    return '第' + cnOf(term) + '屆第' + cnOf(seq) + '次' + d.type;
+  }
+  /** 改了類型／屆別／第幾次：名稱還沒自己打過就自動命名；程序還沒動過就換成新類型的固定程序 */
+  function mtMetaChanged(el) {
+    var form = el.closest('form'), cur = S.mtDraft;
+    if (!form || !cur) return;
+    var prevType = cur.type, prevAuto = mtAutoTitle(cur);
+    var d = readMeetingForm(form);
+    var auto = mtAutoTitle(d), titleEl = form.querySelector('[name="title"]');
+    if (auto && titleEl && (!titleEl.value.trim() || titleEl.value.trim() === prevAuto)) { titleEl.value = auto; d.title = auto; }
+    if (el.name === 'type' && d.type !== prevType && agSame(d.agenda, mtTemplate(prevType))) {
+      d.agenda = mtTemplate(d.type);
+      render();
+      var sel = document.getElementById('mt-type');
+      if (sel) sel.focus();
+    }
+  }
+
+  /** 儲存；after = 'agenda'／'minutes' 時存完直接輸出那一種文件 */
+  function mtSave(form, btn, after) {
+    var d = readMeetingForm(form);
+    var title = String(d.title || '').trim();
+    if (!title) { toast('請填寫會議名稱', 'error'); form.querySelector('[name="title"]').focus(); return; }
+    if (!d.year && !d.date) { toast('請填寫年度或會議時間', 'error'); form.querySelector('[name="year"]').focus(); return; }
+    var motions = d.motions.filter(function (x) { return String(x.subject || '').trim(); });
+    var payload = {};
+    ['id', 'year', 'term', 'seq', 'type', 'date', 'location', 'chair', 'host', 'recorder', 'present', 'observers', 'expected', 'actual', 'note', 'fileUrl', 'fileName', 'audience', 'status'].forEach(function (k) { payload[k] = d[k]; });
+    payload.title = title;
+    payload.motions = motions;
+    payload.agenda = d.agenda.filter(function (a) { return String(a.t || '').trim(); }).map(function (a) { return { t: a.t, c: a.c, k: a.k }; });
+    payload.affairs = d.affairs.filter(function (x) { return String(x.d + x.c + x.p + x.h).trim(); });
+    busy(btn, Api.call('saveMeeting', { meeting: payload })).then(function (res) {
+      invalidate('meetings:'); invalidate('meeting:');
+      S.cache['meeting:' + res.meeting.id] = { meeting: res.meeting };
+      S.mtDraft = null;
+      if (!d.id) S.meetingsInfo.count++;
+      if (!S.meetingsInfo.latest || !S.meetingsInfo.latest.date || (res.meeting.date && res.meeting.date >= S.meetingsInfo.latest.date) || S.meetingsInfo.latest.id === res.meeting.id) {
+        S.meetingsInfo.latest = res.meeting;
+      }
+      go('meeting/' + res.meeting.id, true);
+      if (after) mtRunExport(res.meeting.id, after, '');
+      else toast(d.id ? '會議已更新' : '會議已新增' + (motions.length ? '，' + motions.length + ' 個議案' : ''));
+    }).catch(fail);
+  }
+
+  /** 輸出 Word＋PDF：先顯示「產生中」，好了換成下載連結 */
+  function mtRunExport(id, kind, title) {
+    var label = kind === 'minutes' ? '會議記錄' : '議程';
+    openSheet('<div class="export-wait" role="status"><span class="spinner"></span><h2 class="sheet-title">正在產生' + label + '…</h2>' +
+      '<p class="sheet-text">Word 和 PDF 會存到雲端硬碟的「會議紀錄」資料夾，大約 10～30 秒，請不要關掉這個畫面。</p></div>', '正在產生' + label);
+    Api.call('exportMeeting', { id: id, kind: kind, title: title || '' }).then(function (res) {
+      mtStore(res.meeting);
+      if (route().name === 'meeting') render();
+      var html = '<h2 class="sheet-title">' + label + '已輸出</h2><p class="sheet-text">「' + esc(res.title) + '」' +
+        (res.demo ? '（示範模式不會真的產生檔案；正式使用時這裡會是雲端硬碟上的 Word 和 PDF。）' : '已存到雲端硬碟，會議頁面的「會議文件」也看得到。') + '</p><div class="export-links">';
+      if (res.docx && !res.demo) html += '<a class="btn btn-primary btn-block" href="' + esc(res.docx) + '" data-ext>' + icon('doc') + '開啟 Word 檔</a>';
+      if (res.pdf && !res.demo) html += '<a class="btn ' + (res.docx ? 'btn-ghost' : 'btn-primary') + ' btn-block" href="' + esc(res.pdf) + '" data-ext>' + icon('doc') + '開啟 PDF</a>';
+      html += '</div>';
+      if (res.demo) html += '<button type="button" class="btn btn-primary btn-block" data-act="closeSheet">知道了</button>';
+      if (!res.pdf) html += '<div class="banner is-muted"><b>這次沒有轉出 PDF</b><br>Word 檔沒問題。可以用 Word 開啟後「另存新檔 → PDF」，或稍後再輸出一次。' + (res.pdfError ? '<br><small>' + esc(res.pdfError) + '</small>' : '') + '</div>';
+      if (res.shared === false) html += '<div class="banner is-muted">檔案無法自動開放分享，其他會員可能打不開。請到雲端硬碟把檔案設為「知道連結的人可檢視」。</div>';
+      if (res.folderUrl) html += '<p class="export-folder"><a class="linkbtn" href="' + esc(res.folderUrl) + '" data-ext>' + icon('next') + '開啟雲端硬碟的資料夾</a></p>';
+      openSheet(html, label + '已輸出');
+    }).catch(function (e) {
+      closeSheet();
+      fail(e);
+    });
+  }
+  /** 把後端回來的會議放回快取（列表和單筆都換掉） */
+  function mtStore(m) {
+    if (!m || !m.id) return;
+    Object.keys(S.cache).forEach(function (k) {
+      var d = S.cache[k];
+      if (k.indexOf('meetings:') === 0 && d && Array.isArray(d.meetings)) {
+        d.meetings = d.meetings.map(function (x) { return x.id === m.id ? m : x; });
+      }
+    });
+    S.cache['meeting:' + m.id] = { meeting: m };
   }
 
   /* ── 貼上議程／紀錄文字 → 欄位與案由 ── */
@@ -1433,6 +1694,37 @@
       });
       if (mo.subject) h.motions.push(mo);
     });
+    // 會議程序：一、二、三…編號往上走的項目（編號往回跳的不算，免得把說明裡的「一、」當成程序）
+    var itemRe = /(?:^|\n)[ \t　]*([一二三四五六七八九十]{1,3})、[ \t　]*([^\n:：]{2,30})[:：]?[ \t　]*([^\n]*)/g, items = [], im, lastNo = 0;
+    while ((im = itemRe.exec(src))) {
+      var no = cnNum(im[1]);
+      if (no <= lastNo || no > lastNo + 8) continue;
+      lastNo = no;
+      items.push({ t: im[2].trim(), inline: im[3].trim(), start: im.index, bodyAt: im.index + im[0].length });
+    }
+    if (items.length >= 4) {
+      var affairs = [];
+      h.agenda = items.map(function (it, i) {
+        var body = src.slice(it.bodyAt, i + 1 < items.length ? items[i + 1].start : src.length).split('\n').map(function (ln) { return ln.trim(); }).filter(Boolean);
+        var k = /出席人數/.test(it.t) ? 'attendance' : /會務報告/.test(it.t) ? 'affairs' : /討論(事項|提案)/.test(it.t) ? 'motions' : /臨時動議/.test(it.t) ? 'extra' : '';
+        var c = it.inline;
+        if (k === 'attendance') c = c.replace(/應到\s*[:：]?\s*\d*\s*人?/, '').replace(/實到\s*[:：]?\s*\d*\s*人?/, '').replace(/^[\s，,、。]+|[\s，,、。]+$/g, '');
+        else if (k === 'affairs') {
+          body.forEach(function (ln) {      // 從 Word 複製表格時欄位之間是 Tab；抓得到就帶入，抓不到請手動填
+            var cells = ln.split('\t').map(function (x) { return x.trim(); });
+            if (cells.length >= 3 && !/活動內容/.test(ln)) affairs.push({ d: cells[0], c: cells[1], p: cells[2], h: cells[3] || '' });
+          });
+        } else if (!k && i + 1 < items.length) {
+          var stop = body.findIndex(function (ln) { return /^(附件|案由)/.test(ln); });
+          var extraLines = (stop >= 0 ? body.slice(0, stop) : body).slice(0, 15);
+          if (extraLines.length) c = (c ? c + '\n' : '') + extraLines.join('\n');
+        }
+        return { t: it.t, c: c, k: k };
+      });
+      var seenKind = {};
+      h.agenda.forEach(function (a) { if (a.k && seenKind[a.k]) a.k = ''; if (a.k) seenKind[a.k] = true; });
+      if (affairs.length) h.affairs = affairs;
+    }
     h.extraMeetings = extra;
     return h;
   }
@@ -1444,6 +1736,8 @@
     if (p.date) d.date = fromInput(p.date);
     var blank = d.motions.every(function (x) { return !x.subject && !x.explain && !x.method && !x.resolution; });
     if (p.motions.length) d.motions = blank ? p.motions : d.motions.concat(p.motions);
+    if (p.agenda && p.agenda.length) { d.agenda = p.agenda; d.__agOpen = !agSame(d.agenda, mtTemplate(d.type)); }
+    if (p.affairs && p.affairs.length) d.affairs = p.affairs;
     d.__paste = false;
     return d;
   }
@@ -1612,7 +1906,8 @@
 
   function profileSection(me) {
     var m = me.member, a = me.attendance;
-    var rows = [['公司／職業', m.company], ['行業', m.industry], ['Email', m.email], ['生日', m.birthday ? m.birthday.replace(/-/g, '/') : '']];
+    var rows = [['公司／職業', m.company], ['行業', m.industry], ['Email', m.email], ['生日', m.birthday ? m.birthday.replace(/-/g, '/') : ''],
+      ['配偶', m.spouse ? (m.spouse.name || '姓名未填') + (m.spouse.month ? '（生日 ' + m.spouse.month + '/' + m.spouse.day + '）' : '') : '']];
     var filled = rows.filter(function (r) { return r[1]; });
     var html = '<section class="block card profile-card"><div class="block-head"><h2>我的資料</h2>' +
       '<button type="button" class="linkbtn" data-act="editMe">' + icon('edit') + '編輯</button></div>';
@@ -1678,11 +1973,12 @@
       if (perm('viewRegs')) items.push(['admin/prospects', 'flag', '入會進度', '預備會員的入會條件完成度']);
       if (perm('memberManage')) {
         items.push(['admin/requests', 'inbox', '綁定審核', S.pendingCount ? S.pendingCount + ' 筆待處理' : '沒有待處理的申請', S.pendingCount]);
-        items.push(['admin/members', 'users', '會員管理', '角色、狀態、LINE 綁定']);
+        items.push(['admin/members', 'users', '會員管理', '職稱、會費標準、配偶、LINE 綁定']);
         items.push(['admin/handover', 'swap', '年度交接', '存檔卸任幹部、一次更新新年度職務']);
         items.push(['admin/audit', 'shield', '操作紀錄', '誰在什麼時候改了什麼']);
         items.push(['admin/net', 'pulse', '連線狀況', S.demo ? '示範模式不連後端' : Api.edgeSeen ? '加速層使用中' : '每次呼叫花了多久']);
       }
+      if (!S.backendOld && (perm('memberManage') || perm('duesManage'))) items.push(['admin/spouses', 'heart', '會嫂、姑爺生日', '已婚會員的另一半，依月份排列']);
       if (perm('duesManage')) items.push(['admin/dues', 'coin', '會費管理', '登錄繳費、提醒未繳']);
       html += '<section class="block"><div class="block-head"><h2>' + (anyAdmin() ? '管理功能' : '幹部功能') + '</h2></div><div class="menu">' + items.map(function (it) {
         return '<button type="button" class="menu-item" data-go="' + it[0] + '">' + icon(it[1]) + '<div><b>' + it[2] + '</b>' + (it[3] ? '<span>' + esc(it[3]) + '</span>' : '') + '</div>' +
@@ -1883,8 +2179,11 @@
     var bound = list.filter(function (m) { return m.bound; }).length;
     html += '<p class="summary">會員 <b>' + list.length + '</b> 位，已綁定 LINE <b>' + bound + '</b> 位' +
       (list.length - bound ? '，還有 ' + (list.length - bound) + ' 位未綁定' : '') + '</p>';
-    var filters = [['', '全部'], ['unbound', '未綁定'], ['disabled', '已停用']].concat(S.roles.filter(function (r) { return r.level > 0; }).slice().reverse().map(function (r) { return [r.role, r.role]; }));
-    html += '<div class="search">' + icon('search') + '<input type="search" data-filter="mem" placeholder="搜尋姓名、手機、編號" value="' + esc(S.memQuery) + '" aria-label="搜尋會員"></div>' +
+    var noTitle = list.filter(function (m) { return !m.title && m.status !== '停用'; }).length;
+    if (S.memFilter === 'notitle' && !noTitle) S.memFilter = '';
+    if (S.duesMeta && S.duesMeta.any) html += '<p class="hint mem-year">右邊的金額是 ' + S.duesMeta.roc + ' 年度會費，依職稱對應「會費標準」計算。</p>';
+    var filters = [['', '全部']].concat(noTitle ? [['notitle', '沒填職稱 ' + noTitle]] : [], [['unbound', '未綁定'], ['disabled', '已停用']]).concat(S.roles.filter(function (r) { return r.level > 0; }).slice().reverse().map(function (r) { return [r.role, r.role]; }));
+    html += '<div class="search">' + icon('search') + '<input type="search" data-filter="mem" placeholder="搜尋姓名、職稱、手機、編號" value="' + esc(S.memQuery) + '" aria-label="搜尋會員"></div>' +
       '<div class="chips" role="tablist" aria-label="篩選">' + filters.map(function (f) {
         return '<button type="button" role="tab" aria-selected="' + (S.memFilter === f[0]) + '" data-act="memFilter" data-v="' + esc(f[0]) + '">' + esc(f[1]) + '</button>';
       }).join('') + '</div>';
@@ -1898,17 +2197,129 @@
     list = list.filter(function (m) {
       if (f === 'unbound' && m.bound) return false;
       if (f === 'disabled' && m.status !== '停用') return false;
-      if (f && f !== 'unbound' && f !== 'disabled' && m.role !== f) return false;
+      if (f === 'notitle' && (m.title || m.status === '停用')) return false;
+      if (f && ['unbound', 'disabled', 'notitle'].indexOf(f) < 0 && m.role !== f) return false;
       return !q || (m.name + m.phone + m.id + m.title).toLowerCase().indexOf(q) >= 0;
     });
     if (!list.length) return empty('沒有符合的會員', '');
     list = list.slice().sort(byLevelThenName);
     return '<div class="rows">' + list.map(function (m) {
       return '<button type="button" class="mrow' + (m.status === '停用' ? ' is-disabled' : '') + '" data-act="editMember" data-id="' + esc(m.id) + '">' +
-        '<div class="mrow-main"><b>' + esc(m.name) + '</b><span>' + esc(m.id) + '　' + esc(m.phone) + '</span></div>' +
-        '<div class="mrow-side"><span class="role-tag">' + esc(m.role || '未設定') + (m.roleKnown ? '' : '⚠') + '</span>' +
+        '<div class="mrow-main"><b>' + esc(m.name) + '</b><span class="mem-title' + (m.title ? '' : ' is-empty') + '">' + esc(m.title || '沒填職稱') +
+        (m.title === m.role && m.roleKnown ? '' : '<small>角色 ' + esc(m.role || '未設定') + (m.roleKnown ? '' : '⚠') + '</small>') + '</span><span>' + esc(m.id) + '　' + esc(m.phone) + '</span></div>' +
+        '<div class="mrow-side">' + (m.duesTotal ? '<span class="mem-dues">' + money(m.duesTotal) + '</span>' + (m.duesCls !== m.title ? '<span class="mem-cls">' + esc(m.duesCls) + '</span>' : '') : S.duesMeta && S.duesMeta.any ? '<span class="mem-cls">免繳</span>' : '') +
         '<span class="bound' + (m.bound ? ' is-on' : '') + '">' + (m.status === '停用' ? '已停用' : m.bound ? '已綁定' : '未綁定') + '</span></div></button>';
     }).join('') + '</div>';
+  }
+
+  /** 職稱下拉；清單沒有的可以選「其他」自己打 */
+  function titleSelect(id, cur) {
+    var list = (S.duesMeta ? S.duesMeta.titles : []).map(function (t) { return t.title; });
+    if (!list.length) return '<input id="' + id + '" name="title" maxlength="40" value="' + esc(cur) + '" placeholder="例如：理事、公關主委">';
+    if (cur && list.indexOf(cur) < 0) list = [cur].concat(list);
+    return '<select id="' + id + '" name="title" data-title><option value=""' + (cur ? '' : ' selected') + '>請選擇</option>' +
+      list.map(function (t) { return '<option' + (t === cur ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('') +
+      '<option value="__other">其他（自行輸入）</option></select><input name="titleOther" class="title-other" maxlength="40" placeholder="請輸入職稱" aria-label="自行輸入職稱" hidden>';
+  }
+  function formTitle(form) {
+    var el = form.elements.title, v = el ? el.value : '';
+    return String(v === '__other' ? form.elements.titleOther.value : v).trim();
+  }
+  /** 編輯會員時即時試算適用的收費標準；規則與後端 Club.gs 的 duesClassOf_() 相同，存檔後以後端算的為準 */
+  function duesPick(m) {
+    var meta = S.duesMeta;
+    if (!meta || !meta.any) return null;
+    var by = {}, map = {};
+    meta.standards.forEach(function (r) { by[r.cls] = r; });
+    meta.titles.forEach(function (t) { map[t.title] = t.cls; });
+    if (m.duesClass) return m.duesClass === '免收' ? null : { cls: m.duesClass, how: 'set', rule: by[m.duesClass] || null };
+    var jy = Number(String(m.joinYear || '').replace(/\D/g, '')) || 0;
+    if (jy && jy < 1911) jy += 1911;
+    var isNew = jy === meta.year && !!by['新會友'] && (!m.role || m.role === '會員');
+    var pick = function (cls, how) { return cls === '會友' && isNew ? { cls: '新會友', how: 'join', rule: by['新會友'] } : { cls: cls, how: how, rule: by[cls] }; };
+    var title = String(m.title || '').replace(/[\s　]+/g, '');
+    var names = title ? [[title, 'title'], [m.role, 'role']] : [[m.role, 'role']];
+    for (var i = 0; i < names.length; i++) {
+      var n = names[i][0], to = n ? map[n] : '';
+      if (to === '免收') return null;
+      if (to && by[to]) return pick(to, names[i][1]);
+      if (n && by[n]) return pick(n, names[i][1]);
+    }
+    var ROLE = { '會長': '會長', '副會長': '副會長', '理事': '理事', '監事': '監事', '會員': '會友', '預備會員': '見習會友', '特友': 'OB會友' }, mapped = ROLE[m.role];
+    if (mapped && by[mapped]) return pick(mapped, 'role');
+    if (isNew) return pick('會友', 'join');
+    if (mapped || !m.role) return null;
+    return by['會友'] ? pick('會友', 'default') : null;
+  }
+  var DUES_HOW = { set: '個別指定', title: '依職稱', join: '今年新入會', role: '沒有對應的職稱，依角色推定', 'default': '職稱沒有對應，先比照會友' };
+  function memberDuesBox(m) {
+    var meta = S.duesMeta;
+    if (!meta || !meta.any) return '';
+    var c = duesPick(m);
+    var head = '<div class="mdues-head"><span>' + meta.roc + ' 年度收費標準</span><b>' + (c ? esc(c.cls) : '免繳') + '</b>' + (c ? '<small>' + DUES_HOW[c.how] + '</small>' : '') + '</div>';
+    return '<div class="mdues">' + head + (c && c.rule ? duesItemsHtml(c.rule.items, c.rule.total, c.rule.note) : c ? '<p class="hint">「會費標準」裡沒有「' + esc(c.cls) + '」。</p>' : '') +
+      (meta.borrowed ? '<p class="hint">' + esc(meta.label) + '</p>' : '') + '</div>';
+  }
+  function refreshMemberDues(form) {
+    var box = document.getElementById('m-dues-box');
+    var m = (Array.isArray(S.cache.members) ? S.cache.members : []).filter(function (x) { return x.id === form.elements.id.value; })[0];
+    if (!box || !m) return;
+    box.innerHTML = memberDuesBox({ title: formTitle(form), role: form.elements.role.value, duesClass: form.elements.duesClass ? form.elements.duesClass.value : '', joinYear: m.joinYear });
+  }
+  /** 已婚＋配偶姓名、生日（會員管理、我的資料共用） */
+  function spouseFields(sp, id) {
+    if (S.backendOld) return '';   // 舊後端不會存這些欄位，先不顯示，免得填了沒存到
+    var mdOnly = sp && !sp.birthday && sp.month;
+    return '<div class="spouse"><label class="check"><input type="checkbox" name="married" data-married' + (sp ? ' checked' : '') + '><span>已婚<small>' + (id === 'u' ? '登記另一半的姓名與生日，生日時本會會準備祝福；只有你、會長、秘書處和財務長看得到' : '只有本人、會長、秘書處和財務長看得到，不會出現在通訊錄') + '</small></span></label>' +
+      '<div class="spouse-more" data-spouse' + (sp ? '' : ' hidden') + '>' +
+      field('配偶姓名', '<input id="' + id + '-sp-name" name="spouseName" maxlength="30" autocomplete="off" value="' + esc(sp ? sp.name : '') + '">', '', id + '-sp-name') +
+      field('配偶生日', '<input id="' + id + '-sp-bday" name="spouseBirthday" type="date" value="' + esc(sp ? sp.birthday : '') + '" max="' + new Date().toISOString().slice(0, 10) + '"' + (mdOnly ? ' data-md="1"' : '') + '>',
+        mdOnly ? '目前登記 ' + sp.month + ' 月 ' + sp.day + ' 日（沒有年份），要改再選日期' : '', id + '-sp-bday') + '</div></div>';
+  }
+  function readSpouse(form) {
+    if (!form.elements.married) return undefined;
+    if (!form.elements.married.checked) return { married: false };
+    var out = { married: true, name: form.elements.spouseName.value.trim() }, b = form.elements.spouseBirthday;
+    if (b.value || !b.hasAttribute('data-md')) out.birthday = b.value;
+    return out;
+  }
+
+  /* 會嫂、姑爺生日（已婚會員的另一半） */
+  function viewSpouses() {
+    if (!perm('memberManage') && !perm('duesManage')) return forbidden();
+    var d = ensure('spouses', function () { return Api.call('spouses'); });
+    var html = topbar({ back: 'me', title: '會嫂、姑爺生日' }) + '<main class="view">';
+    if (!d) return html + skeleton(5) + '</main>';
+    if (d.__error) return html + errorBlock(d.__error) + '</main>';
+    if (!d.list.length) return html + empty('還沒有配偶資料', perm('memberManage') ? '到「會員管理」編輯會員、勾選「已婚」，或在試算表的「會員配偶」工作表填寫。會員也可以在「我的資料」自己填。' : '會員可以在「我的資料」自己填，或請秘書處登錄。') + '</main>';
+    var now = d.list.filter(function (x) { return x.month === d.month; });
+    html += '<section class="block sp-now"><div class="block-head"><h2>' + d.month + ' 月生日<small>' + now.length + ' 位</small></h2>' +
+      (now.length ? '<button type="button" class="linkbtn" data-act="copySpouses">' + icon('copy') + '複製名單</button>' : '') + '</div>' +
+      (now.length ? spouseRows(now) : '<p class="muted">這個月沒有人生日。</p>') + '</section>' +
+      '<div class="search">' + icon('search') + '<input type="search" data-filter="sp" placeholder="搜尋配偶或會員姓名" value="' + esc(S.spQuery) + '" aria-label="搜尋"></div>' +
+      '<div id="sp-list">' + spouseList(d) + '</div>';
+    return html + '</main>';
+  }
+  function spouseRows(list) {
+    var can = perm('memberManage');
+    return '<div class="rows">' + list.map(function (x) {
+      var tag = can ? 'button type="button" data-act="spouseMember" data-id="' + esc(x.memberId) + '"' : 'div';
+      return '<' + tag + ' class="mrow"><span class="sp-day">' + (x.month ? x.month + '/' + x.day : '—') + '</span><div class="mrow-main"><b' + (x.name ? '' : ' class="muted"') + '>' + esc(x.name || '姓名未填') + '</b><span class="dues-sub">' + esc(x.memberName + '　' + x.title) + '</span></div></' + (can ? 'button' : 'div') + '>';
+    }).join('') + '</div>';
+  }
+  function spouseList(d) {
+    var q = S.spQuery.trim().toLowerCase();
+    var list = d.list.filter(function (x) { return !q || (x.name + x.memberName).toLowerCase().indexOf(q) >= 0; });
+    if (!list.length) return empty('沒有符合的資料', '');
+    var html = '';
+    // 從下個月開始往後排，這個月的放最後；沒填生日的另外列
+    for (var i = 1; i <= 12; i++) {
+      var mon = (d.month - 1 + i) % 12 + 1, g = list.filter(function (x) { return x.month === mon; });
+      if (g.length && (q || mon !== d.month)) html += '<h3 class="month">' + mon + ' 月<small>' + g.length + ' 位</small></h3>' + spouseRows(g);
+    }
+    var none = list.filter(function (x) { return !x.month; });
+    if (none.length) html += '<h3 class="month">還沒填生日<small>' + none.length + ' 位</small></h3>' + spouseRows(none);
+    return html;
   }
 
   function memberSheet(m) {
@@ -1918,11 +2329,14 @@
       field('角色', '<select id="m-role" name="role">' + roles.map(function (r) {
         return '<option' + (r.role === m.role ? ' selected' : '') + '>' + esc(r.role) + '</option>';
       }).join('') + '</select>', '角色決定能看到哪些內容、能使用哪些管理功能', 'm-role') +
-      field('職稱', '<input id="m-title" name="title" maxlength="40" value="' + esc(m.title) + '" placeholder="例如：理事、公關主委">', '', 'm-title') +
-      (S.duesClasses.length ? field('會費身分', '<select id="m-dues" name="duesClass"><option value=""' + (!m.duesClass ? ' selected' : '') + '>自動（依職稱、入會年度、角色推定）</option>' +
-        S.duesClasses.map(function (c) { return '<option' + (c === m.duesClass ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') +
-        (m.duesClass && S.duesClasses.indexOf(m.duesClass) < 0 ? '<option selected>' + esc(m.duesClass) + '</option>' : '') + '</select>',
-        '決定「我的」頁顯示的收費明細與合計；OB 會兄、青商二代、新會友等特殊身分在這裡選', 'm-dues') : '') +
+      field('職稱', titleSelect('m-title', m.title), S.duesMeta && S.duesMeta.titles.length ? '清單在試算表的「職稱」工作表，可以自己增減' : '', 'm-title') +
+      '<div id="m-dues-box" aria-live="polite">' + memberDuesBox(m) + '</div>' +
+      (S.duesClasses.length ? '<details class="m-except"' + (m.duesClass ? ' open' : '') + '><summary>這位會員要用別的收費標準</summary>' +
+        field('會費身分（例外才選）', '<select id="m-dues" name="duesClass"><option value=""' + (!m.duesClass ? ' selected' : '') + '>不指定，依職稱</option>' +
+        S.duesClasses.concat(S.duesClasses.indexOf('免收') < 0 ? ['免收'] : []).map(function (c) { return '<option' + (c === m.duesClass ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') +
+        (m.duesClass && m.duesClass !== '免收' && S.duesClasses.indexOf(m.duesClass) < 0 ? '<option selected>' + esc(m.duesClass) + '</option>' : '') + '</select>',
+        '只影響這個人，例如理事同時是 OB 會兄', 'm-dues') + '</details>' : '') +
+      spouseFields(m.spouse, 'm') +
       '<label class="check"><input type="checkbox" name="disabled"' + (m.status === '停用' ? ' checked' : '') + '><span>停用這位會員<small>停用後只能看到公開內容，也不會收到會員推播</small></span></label>' +
       '<div class="form-actions"><button type="submit" class="btn btn-primary btn-block">儲存</button></div></form>' +
       '<div class="sheet-sub"><p><b>LINE 綁定</b>　' + (m.bound ? esc(m.lineName || '已綁定') + '（' + fmtDate(m.boundAt) + '）' : '尚未綁定') + '</p>' +
@@ -2145,16 +2559,17 @@
         return '<label class="choice"><input type="checkbox" name="archive" value="' + esc(m.id) + '" checked><span><b>' + esc(officerTitleOf(m)) + '　' + esc(m.name) + '</b><small>' + esc(m.role) + '</small></span></label>';
       }).join('') + '</div>' : '<p class="muted">名冊上目前沒有幹部。</p>') + '</section>';
     html += '<section class="step"><h2><span class="step-n">2</span>新年度職務</h2>' +
-      '<p class="hint">直接修改角色與職稱，沒改的人不會變動。卸任的人把角色改回「會員」、職稱留空，就不會再列在本屆幹部。你自己的角色不能在這裡修改。</p>' +
-      (officers.length ? '<div class="ho-tools"><button type="button" class="btn btn-ghost btn-small" data-act="hoClear">勾選的卸任幹部：角色改回會員、清空職稱</button></div>' : '') +
+      '<p class="hint">直接修改角色與職稱，沒改的人不會變動。卸任的人把角色改回「會員」、職稱改成「會友」，就不會再列在本屆幹部。會費會依新的職稱計算。你自己的角色不能在這裡修改。</p>' +
+      (officers.length ? '<div class="ho-tools"><button type="button" class="btn btn-ghost btn-small" data-act="hoClear">勾選的卸任幹部：改回會員、職稱會友</button></div>' : '') +
       '<div class="search">' + icon('search') + '<input type="search" data-filter="ho" placeholder="搜尋姓名" aria-label="搜尋會員"></div>' +
       '<div class="ho-list">' + active.map(function (m) {
         var locked = m.level > S.me.level;
         return '<div class="ho-row" data-ho="' + esc(m.id) + '" data-name="' + esc(m.name) + '"><div class="ho-who"><b>' + esc(m.name) + '</b><span>' +
           esc(m.role + (extraTitle(m.title, m.role) ? '　' + m.title : '')) + '</span></div><div class="ho-inputs">' +
           '<select name="role:' + esc(m.id) + '" aria-label="' + esc(m.name) + ' 的角色"' + (m.id === myId || locked ? ' disabled' : '') + '>' + roleOpts(m.role) + '</select>' +
-          '<input name="title:' + esc(m.id) + '" maxlength="40" value="' + esc(m.title) + '" placeholder="職稱" aria-label="' + esc(m.name) + ' 的職稱"' + (locked ? ' disabled' : '') + '></div></div>';
+          '<input name="title:' + esc(m.id) + '" maxlength="40" list="title-list" value="' + esc(m.title) + '" placeholder="職稱" aria-label="' + esc(m.name) + ' 的職稱"' + (locked ? ' disabled' : '') + '></div></div>';
       }).join('') + '</div></section>';
+    if (S.duesMeta) html += '<datalist id="title-list">' + S.duesMeta.titles.map(function (t) { return '<option value="' + esc(t.title) + '">'; }).join('') + '</datalist>';
     html += '<section class="step"><h2><span class="step-n">3</span>完成交接</h2><p class="estimate" id="ho-summary" aria-live="polite"></p>' +
       '<button type="submit" class="btn btn-primary btn-block">完成交接</button></section></form>';
     return html + '</main>';
@@ -2577,7 +2992,7 @@
       if (!x.paid && x.required && x.desc) unpaidDesc = x.desc;
       var paidLine = x.paid ? '已於 ' + fmtDate(x.paid.paidAt) + ' 繳納' + (x.paid.amount ? ' ' + money(x.paid.amount) : '') + (x.paid.method ? '（' + x.paid.method + '）' : '') : '';
       var head = '<div class="dues-row"><div><b>' + (x.roc || x.year) + ' 年度會費</b>' +
-        (x.cls ? '<span>身分：' + esc(x.cls) + (x.how && x.how !== 'set' ? '<small>（' + esc(x.howLabel || '') + '）</small>' : '') + '</span>' : '<span>不用繳</span>') + '</div>' +
+        (x.cls ? '<span>收費標準：' + esc(x.cls) + (x.how && x.how !== 'set' ? '<small>（' + esc(x.howLabel || '') + '）</small>' : '') + '</span>' : '<span>不用繳</span>') + '</div>' +
         '<span class="pill ' + (x.paid ? 'is-ok' : x.required ? 'is-alert' : 'is-muted') + '">' + (x.paid ? '已繳' : x.required ? '未繳' : '免繳') + '</span></div>';
       var body = '';
       if (x.unknownClass) body = '<p class="hint">「會費標準」裡沒有「' + esc(x.cls) + '」這種身分，請洽財務長。</p>';
@@ -2587,7 +3002,7 @@
     }).join('');
     return '<section class="block card dues-me"><div class="block-head"><h2>會費</h2></div>' + rows +
       (unpaidDesc ? '<p class="dues-desc">' + esc(unpaidDesc) + '</p>' : '') +
-      '<p class="hint">收費標準依身分（會長、理事、會友、OB 會友…）計算；繳費紀錄由財務長登錄，有疑問請洽財務長。</p></section>';
+      '<p class="hint">收費標準依你的職稱（會長、理事、會友、OB 會友…）計算；繳費紀錄由財務長登錄，有疑問請洽財務長。</p></section>';
   }
 
   function viewDues() {
@@ -2608,13 +3023,13 @@
       '<div class="is-money"><b>' + Number(t.expected || 0).toLocaleString('en-US') + '</b><span>應收（元）</span></div></div>';
     if (!d.hasStandards) html += '<div class="banner is-muted">還沒有設定會費標準。請在試算表的「會費標準」工作表填寫每種身分的各項金額。</div>';
     else {
-      html += '<details class="dues-std"><summary>' + icon('coin') + '收費標準' + (d.standardLabel ? '<small>' + esc(d.standardLabel) + '</small>' : '') + '<small>' + d.standards.length + ' 種身分</small></summary>' +
+      html += '<details class="dues-std"><summary>' + icon('coin') + '收費標準' + (d.standardLabel ? '<small>' + esc(d.standardLabel) + '</small>' : '') + '<small>' + d.standards.length + ' 種職稱</small></summary>' +
         (d.borrowed ? '<p class="hint">這個年度在「會費標準」還沒有自己的列，先沿用最近一年的標準；要調整就在工作表新增該年度的列。</p>' : '') +
         '<div class="dues-std-list">' + d.standards.map(function (r) {
           return '<div class="dues-std-row"><div class="dues-std-head"><b>' + esc(r.cls) + '</b><span>' + Number(r.total).toLocaleString('en-US') + ' 元</span></div>' +
             '<p>' + (r.items.length ? r.items.map(function (x) { return esc(x.name) + ' ' + Number(x.amount).toLocaleString('en-US'); }).join('　') : '（只有合計）') + (r.note ? '　<i>' + esc(r.note) + '</i>' : '') + '</p></div>';
         }).join('') + '</div>' +
-        '<p class="hint">每位會員繳哪一種：先看「會員」工作表的「會費身分」，沒填就依職稱（常務監事、OB主席…）、入會年度（新會友）、角色推定。OB 會兄、青商二代等請在「管理會員」設定會費身分。</p></details>';
+        '<p class="hint">每位會員依「職稱」對應收費標準（試算表「職稱」工作表）；職稱是會友、當年度入會的算新會友。個別例外在「會員管理」指定會費身分。</p></details>';
       var unknown = d.members.filter(function (m) { return m.unknownClass; });
       if (unknown.length) html += '<p class="hint">這些會員的「會費身分」在標準表裡找不到：' + esc(unknown.map(function (m) { return m.name; }).join('、')) + '。</p>';
     }
@@ -2754,6 +3169,7 @@
     admin: function (r) {
       if (r.a === 'push') return viewPush();
       if (r.a === 'members') return viewMembers();
+      if (r.a === 'spouses') return viewSpouses();
       if (r.a === 'requests') return viewRequests();
       if (r.a === 'attendance') return viewAttendance();
       if (r.a === 'prospects') return viewProspects();
@@ -2827,8 +3243,10 @@
 
   var sheetResolve = null;
   var sheetReturnFocus = null;
+  var sheetCloseTimer = null;
   function openSheet(html, label) {
-    sheetReturnFocus = document.activeElement;
+    clearTimeout(sheetCloseTimer);      // 剛關掉一個又馬上開另一個：別讓前一個的收尾把新的清掉
+    if ($layer.hidden || !sheetReturnFocus) sheetReturnFocus = document.activeElement;   // 換內容時保留最初的焦點來源
     $layer.innerHTML = '<div class="scrim" data-act="closeSheet"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="' + esc(label || '') + '">' +
       '<button type="button" class="iconbtn sheet-close" data-act="closeSheet" aria-label="關閉">' + icon('close') + '</button>' + html + '</div>';
     $layer.hidden = false;
@@ -2843,7 +3261,8 @@
     if (!$layer.classList.contains('open') && $layer.hidden) return;
     $layer.classList.remove('open');
     document.body.classList.remove('sheet-open');
-    setTimeout(function () { $layer.hidden = true; $layer.innerHTML = ''; }, 220);
+    clearTimeout(sheetCloseTimer);
+    sheetCloseTimer = setTimeout(function () { $layer.hidden = true; $layer.innerHTML = ''; }, 220);
     if (sheetResolve) { var r = sheetResolve; sheetResolve = null; r(result || null); }
     if (sheetReturnFocus && sheetReturnFocus.focus) try { sheetReturnFocus.focus(); } catch (e) { /* ignore */ }
   }
@@ -3174,7 +3593,7 @@
         field('公司／職業', '<input id="u-company" name="company" maxlength="60" value="' + esc(m.company) + '" autocomplete="organization">', '', 'u-company') +
         field('行業', sel, '會友在通訊錄可以依行業找到你', 'u-industry') +
         field('Email', '<input id="u-email" name="email" type="email" inputmode="email" maxlength="80" value="' + esc(m.email) + '" autocomplete="email">', '', 'u-email') +
-        field('生日', '<input id="u-birthday" name="birthday" type="date" value="' + esc(m.birthday) + '" max="' + new Date().toISOString().slice(0, 10) + '">', '生日當天會收到祝福；首頁的「本月壽星」只顯示月日，不顯示年份', 'u-birthday') +
+        field('生日', '<input id="u-birthday" name="birthday" type="date" value="' + esc(m.birthday) + '" max="' + new Date().toISOString().slice(0, 10) + '">', '生日當天會收到祝福；首頁的「本月壽星」只顯示月日，不顯示年份', 'u-birthday') + spouseFields(m.spouse, 'u') +
         '<div class="form-actions"><button type="submit" class="btn btn-primary btn-block">儲存</button></div></form>', '編輯我的資料');
     },
     phoneConsent: function () {
@@ -3214,10 +3633,10 @@
       var text = ta ? ta.value : '';
       if (!text.trim()) { toast('先把議程或紀錄的文字貼進來', 'error'); if (ta) ta.focus(); return; }
       var p = parseMinutes(text);
-      if (!p.title && !p.date && !p.motions.length) { toast('看不出會議資料，請確認貼的是議程或紀錄的內容', 'error'); return; }
+      if (!p.title && !p.date && !p.motions.length && !p.agenda) { toast('看不出會議資料，請確認貼的是議程或紀錄的內容', 'error'); return; }
       mtApplyParsed(form, p);
       render();
-      toast('已帶入 ' + p.motions.length + ' 個議案' + (p.extraMeetings ? '；文件裡還有 ' + p.extraMeetings + ' 場會議沒帶入，請分開新增' : '') + '，請檢查後儲存');
+      toast('已帶入 ' + p.motions.length + ' 個議案' + (p.agenda ? '、' + p.agenda.length + ' 項程序' : '') + (p.extraMeetings ? '；文件裡還有 ' + p.extraMeetings + ' 場會議沒帶入，請分開新增' : '') + '，請檢查後儲存');
     },
     mtMoAdd: function (el) {
       var d = readMeetingForm(el.closest('form'));
@@ -3243,6 +3662,106 @@
       if (mo && (mo.subject || mo.explain || mo.method || mo.resolution)) {
         confirmSheet({ title: '刪除這個議案？', body: esc(excerpt(mo.subject, 60)), ok: '刪除', danger: true }).then(function (fd) { if (fd) doIt(); });
       } else doIt();
+    },
+    mtAgAdd: function (el) {
+      var d = readMeetingForm(el.closest('form'));
+      if (d.agenda.length >= 40) { toast('程序最多 40 項', 'error'); return; }
+      // 新的一項插在「散會」前面（散會通常是最後一項）
+      var at = d.agenda.length && /散會/.test(d.agenda[d.agenda.length - 1].t) ? d.agenda.length - 1 : d.agenda.length;
+      d.agenda.splice(at, 0, { t: '', c: '', k: '' });
+      d.__agOpen = true;
+      render();
+      var inp = document.querySelector('[data-ag="' + at + '"] [data-k="t"]');
+      if (inp) { inp.focus(); inp.scrollIntoView({ block: 'center' }); }
+    },
+    mtAgMove: function (el) {
+      var d = readMeetingForm(el.closest('form'));
+      var i = Number(el.getAttribute('data-i')), j = i + Number(el.getAttribute('data-d'));
+      if (j < 0 || j >= d.agenda.length) return;
+      var x = d.agenda[i]; d.agenda[i] = d.agenda[j]; d.agenda[j] = x;
+      d.__agOpen = true;
+      render();
+      var row = document.querySelector('[data-ag="' + j + '"]');
+      if (row) row.scrollIntoView({ block: 'center' });
+    },
+    mtAgDel: function (el) {
+      var d = readMeetingForm(el.closest('form'));
+      var i = Number(el.getAttribute('data-i')), a = d.agenda[i];
+      var NAMES = { affairs: '會務報告的表格', motions: '討論事項的議案', extra: '臨時動議的議案' };
+      var doIt = function () { d.agenda.splice(i, 1); d.__agOpen = true; render(); };
+      if (a && (a.c || NAMES[a.k])) {
+        confirmSheet({ title: '刪除「' + (a.t || '這一項') + '」？', body: NAMES[a.k] ? NAMES[a.k] + '原本印在這一項下面；刪掉後有內容的話會改印在文件最後。' : '這一項填的內容會一起刪除。', ok: '刪除', danger: true }).then(function (fd) { if (fd) doIt(); });
+      } else doIt();
+    },
+    mtAgReset: function (el) {
+      var d = readMeetingForm(el.closest('form'));
+      confirmSheet({ title: '還原成固定程序？', body: '會換回「' + esc(d.type) + '」的固定程序，你在各項填的內容會清掉。', ok: '還原', danger: true }).then(function (fd) {
+        if (!fd) return;
+        d.agenda = mtTemplate(d.type);
+        d.__agOpen = true;
+        render();
+      });
+    },
+    mtAfAdd: function (el) {
+      var d = readMeetingForm(el.closest('form'));
+      if (d.affairs.length >= 30) { toast('會務報告最多 30 列', 'error'); return; }
+      d.affairs.push(blankAffair());
+      render();
+      var inp = document.querySelector('[data-af="' + (d.affairs.length - 1) + '"] [data-k="d"]');
+      if (inp) { inp.focus(); inp.scrollIntoView({ block: 'center' }); }
+    },
+    mtAfMove: function (el) {
+      var d = readMeetingForm(el.closest('form'));
+      var i = Number(el.getAttribute('data-i')), j = i + Number(el.getAttribute('data-d'));
+      if (j < 0 || j >= d.affairs.length) return;
+      var x = d.affairs[i]; d.affairs[i] = d.affairs[j]; d.affairs[j] = x;
+      render();
+      var row = document.querySelector('[data-af="' + j + '"]');
+      if (row) row.scrollIntoView({ block: 'center' });
+    },
+    mtAfDel: function (el) {
+      var d = readMeetingForm(el.closest('form'));
+      d.affairs.splice(Number(el.getAttribute('data-i')), 1);
+      render();
+    },
+    mtAfImport: function (el) {
+      var d = readMeetingForm(el.closest('form'));
+      // 會議那天起 60 天內、已發布的本會活動；已經在表格裡的不重複加
+      var from = d.date ? Date.parse(d.date) : Date.now(), to = from + 60 * 86400000;
+      var have = {};
+      d.affairs.forEach(function (x) { have[String(x.c).replace(/\s+/g, '')] = true; });
+      var add = S.events.filter(function (e) {
+        var t = Date.parse(e.start);
+        return e.status === '發布' && t >= from - 3600000 && t <= to && !have[String(e.title).replace(/\s+/g, '')];
+      }).sort(function (a, b) { return Date.parse(a.start) - Date.parse(b.start); }).slice(0, 30 - d.affairs.length);
+      if (!add.length) { toast(d.date ? '會議之後 60 天內沒有可以帶入的活動' : '近 60 天內沒有可以帶入的活動'); return; }
+      add.forEach(function (e) {
+        var t = tp(e.start);
+        d.affairs.push({ d: t.m + '/' + t.d + '(' + WD[t.w] + ') ' + t.hm.trim(), c: e.title, p: e.location || '', h: CFG.ORG_NAME || '本會' });
+      });
+      render();
+      toast('已帶入 ' + add.length + ' 個活動，請檢查後再儲存');
+    },
+    mtSaveExport: function (el) {
+      mtSave(el.closest('form'), el, el.getAttribute('data-kind') === 'minutes' ? 'minutes' : 'agenda');
+    },
+    mtExport: function (el) {
+      var id = el.getAttribute('data-id'), kind = el.getAttribute('data-kind') === 'minutes' ? 'minutes' : 'agenda';
+      var m = mtFind(id);
+      if (!m) return;
+      var label = kind === 'minutes' ? '會議記錄' : '議程';
+      var warn = kind === 'minutes' && !(m.motions || []).some(function (x) { return x.resolution; }) && (m.motions || []).length ?
+        '<div class="banner is-muted export-warn">還沒有任何議案填「決議」，印出來的決議會是空白。要先補決議請按返回，再按「編輯」。</div>' : '';
+      confirmSheet({
+        title: '輸出' + label,
+        body: '照本會的固定格式產生 Word 和 PDF，存到雲端硬碟「會議紀錄」資料夾。' + (kind === 'agenda' ? '議程的「決議」會留白。' : '會議記錄會印出出席名單和各案決議。') +
+          (m.exports && m.exports[kind] ? '上次輸出的' + label + '會被這次的取代。' : ''),
+        extra: warn + field('文件標題', '<input id="ex-title" name="title" maxlength="80" value="' + esc(mtDocTitle(m, kind)) + '">', '印在文件的第二行，也是檔名。', 'ex-title'),
+        ok: '輸出 Word＋PDF'
+      }).then(function (fd) {
+        if (!fd) return;
+        mtRunExport(id, kind, String(fd.get('title') || '').trim());
+      });
     },
     mtFileClear: function (el) {
       var d = readMeetingForm(el.closest('form'));
@@ -3496,6 +4015,22 @@
       }
       go('admin/push');
     },
+    copySpouses: function () {
+      var d = S.cache.spouses;
+      if (!d || !d.list) return;
+      var now = d.list.filter(function (x) { return x.month === d.month; });
+      copyText(d.month + ' 月會嫂(姑爺)生日：' + now.map(function (x) { return (x.name || '○○○') + '(' + x.memberName + ')'; }).join('、') + '，共 ' + now.length + ' 位');
+    },
+    spouseMember: function (el) {
+      var id = el.getAttribute('data-id');
+      var list = Array.isArray(S.cache.members) ? S.cache.members : null;
+      var open = function (l) {
+        var m = l.filter(function (x) { return x.id === id; })[0];
+        if (m) openSheet(memberSheet(m), '編輯會員');
+      };
+      if (list) { open(list); return; }
+      busy(el, Api.call('members')).then(function (l) { S.cache.members = l; open(l); }).catch(fail);
+    },
     editMember: function (el) {
       var list = S.cache.members;
       var m = list && list.filter ? list.filter(function (x) { return x.id === el.getAttribute('data-id'); })[0] : null;
@@ -3647,9 +4182,10 @@
     hoClear: function (el) {
       var form = el.closest('form');
       var base = roleInfo('會員') ? '會員' : '';
+      var baseTitle = '會友';
       form.querySelectorAll('input[name="archive"]:checked').forEach(function (cb) {
         var t = form.querySelector('input[name="title:' + cb.value + '"]');
-        if (t && !t.disabled) t.value = '';
+        if (t && !t.disabled) t.value = baseTitle;
         var r = form.querySelector('select[name="role:' + cb.value + '"]');
         if (base && r && !r.disabled && isOfficerRole(r.value)) r.value = base;
       });
@@ -3757,7 +4293,7 @@
         field('角色', '<select id="q-role" name="role">' + roles.map(function (r) {
           return '<option' + (r.role === '預備會員' ? ' selected' : '') + '>' + esc(r.role) + '</option>';
         }).join('') + '</select>', '', 'q-role') +
-        field('職稱（選填）', '<input id="q-title" name="title" maxlength="40">', '', 'q-title') +
+        field('職稱', titleSelect('q-title', '見習會友'), '決定會費收費標準', 'q-title') +
         (S.pushReady ? '<label class="check"><input type="checkbox" name="notify" checked><span>用 LINE 通知申請人<small>用掉 1 則訊息額度</small></span></label>' : '') +
         '<div class="form-actions"><button type="submit" class="btn btn-primary btn-block">新增並綁定</button></div></form>', '新增為會員');
     },
@@ -3969,14 +4505,18 @@
     },
     member: function (form, btn) {
       var fd = new FormData(form);
-      var data = { id: fd.get('id'), role: fd.get('role'), title: fd.get('title'), status: fd.get('disabled') === 'on' ? '停用' : '啟用' };
+      var data = { id: fd.get('id'), role: fd.get('role'), title: formTitle(form), status: fd.get('disabled') === 'on' ? '停用' : '啟用' };
       if (fd.has('duesClass')) data.duesClass = fd.get('duesClass') || '';
+      var hadSpouse = (Array.isArray(S.cache.members) ? S.cache.members : []).some(function (x) { return x.id === data.id && x.spouse; });
+      var sp = readSpouse(form);
+      if (sp && (sp.married || hadSpouse)) data.spouse = sp;
       if (data.id === (S.me.member && S.me.member.id) && (roleLevel(data.role) < S.me.level || data.status === '停用')) {
         toast('為避免把自己鎖在外面，請到試算表修改自己的角色或狀態', 'error');
         return;
       }
       busy(btn, Api.call('updateMember', data)).then(function (m) {
         invalidate('dues:');
+        delete S.cache.spouses;
         closeSheet();
         replaceMember(m);
         toast('已儲存');
@@ -4024,8 +4564,12 @@
     updateMe: function (form, btn) {
       var fd = new FormData(form);
       var industry = fd.get('industrySel') === '__other' ? String(fd.get('industryOther') || '').trim() : (fd.get('industrySel') || '');
-      busy(btn, Api.call('updateMe', { company: fd.get('company'), industry: industry, email: fd.get('email'), birthday: fd.get('birthday') })).then(function (me) {
+      var data = { company: fd.get('company'), industry: industry, email: fd.get('email'), birthday: fd.get('birthday') };
+      var sp = readSpouse(form);
+      if (sp && (sp.married || S.me.member.spouse)) data.spouse = sp;
+      busy(btn, Api.call('updateMe', data)).then(function (me) {
         S.me = me;
+        delete S.cache.spouses; delete S.cache.members;
         delete S.cache.directory;
         closeSheet();
         render();
@@ -4044,28 +4588,7 @@
         toast(d.id ? '文件已更新' : '文件已新增');
       }).catch(fail);
     },
-    meeting: function (form, btn) {
-      var d = readMeetingForm(form);
-      var title = String(d.title || '').trim();
-      if (!title) { toast('請填寫會議名稱', 'error'); form.querySelector('[name="title"]').focus(); return; }
-      if (!d.year && !d.date) { toast('請填寫年度或會議時間', 'error'); form.querySelector('[name="year"]').focus(); return; }
-      var motions = d.motions.filter(function (x) { return String(x.subject || '').trim(); });
-      var payload = {};
-      ['id', 'year', 'term', 'seq', 'type', 'date', 'location', 'chair', 'host', 'recorder', 'present', 'observers', 'expected', 'actual', 'note', 'fileUrl', 'fileName', 'audience', 'status'].forEach(function (k) { payload[k] = d[k]; });
-      payload.title = title;
-      payload.motions = motions;
-      busy(btn, Api.call('saveMeeting', { meeting: payload })).then(function (res) {
-        invalidate('meetings:'); invalidate('meeting:');
-        S.cache['meeting:' + res.meeting.id] = { meeting: res.meeting };
-        S.mtDraft = null;
-        if (!d.id) S.meetingsInfo.count++;
-        if (!S.meetingsInfo.latest || !S.meetingsInfo.latest.date || (res.meeting.date && res.meeting.date >= S.meetingsInfo.latest.date) || S.meetingsInfo.latest.id === res.meeting.id) {
-          S.meetingsInfo.latest = res.meeting;
-        }
-        go('meeting/' + res.meeting.id, true);
-        toast(d.id ? '會議紀錄已更新' : '會議紀錄已新增' + (motions.length ? '，' + motions.length + ' 個議案' : ''));
-      }).catch(fail);
-    },
+    meeting: function (form, btn) { mtSave(form, btn, ''); },
     handover: function (form, btn) {
       var h = readHandover(form);
       if (!h.term) { toast('請填寫卸任年度', 'error'); form.term.focus(); return; }
@@ -4134,7 +4657,7 @@
     },
     reqCreate: function (form, btn) {
       var fd = new FormData(form);
-      busy(btn, Api.call('handleRequest', { id: fd.get('id'), decision: 'create', role: fd.get('role'), title: fd.get('title'), notify: fd.get('notify') === 'on' }))
+      busy(btn, Api.call('handleRequest', { id: fd.get('id'), decision: 'create', role: fd.get('role'), title: formTitle(form), notify: fd.get('notify') === 'on' }))
         .then(afterRequest).catch(fail);
     }
   };
@@ -4231,6 +4754,12 @@
     }
     var hf = t.closest && t.closest('form[data-form="handover"]');
     if (hf) { hoSummary(hf); return; }
+    if (f === 'sp') {
+      S.spQuery = t.value;
+      var spb = document.getElementById('sp-list');
+      if (spb && S.cache.spouses && S.cache.spouses.list) spb.innerHTML = spouseList(S.cache.spouses);
+      return;
+    }
     if (f === 'mem') {
       S.memQuery = t.value;
       var mb = document.getElementById('mem-list');
@@ -4249,6 +4778,30 @@
   });
   document.addEventListener('change', function (e) {
     if (e.target.hasAttribute && e.target.hasAttribute('data-mt-file')) { mtUpload(e.target); return; }
+    if (/^(type|term|seq)$/.test(e.target.name || '') && e.target.closest('form[data-form="meeting"]')) { mtMetaChanged(e.target); return; }
+    if (e.target.hasAttribute && e.target.hasAttribute('data-married')) {
+      var sbox = e.target.closest('.spouse').querySelector('[data-spouse]');
+      sbox.hidden = !e.target.checked;
+      if (e.target.checked) sbox.querySelector('input').focus();
+      return;
+    }
+    if (e.target.hasAttribute && e.target.hasAttribute('data-title')) {
+      var to = e.target.form.elements.titleOther;
+      to.hidden = e.target.value !== '__other';
+      if (!to.hidden) to.focus();
+    }
+    var mform = e.target.closest && e.target.closest('form[data-form="member"], form[data-form="reqCreate"]');
+    if (mform) {
+      // 改角色時，職稱還是空的或是原角色的職稱，就跟著換成新角色的
+      if (e.target.name === 'role' && mform.elements.title.tagName === 'SELECT') {
+        var ts = mform.elements.title, prev = e.target.getAttribute('data-prev') || (e.target.querySelector('option[selected]') || {}).value || '';
+        var tOf = function (r) { return ROLE_TO_TITLE[r] || r; }, want = tOf(e.target.value);
+        if ((!ts.value || ts.value === tOf(prev)) && Array.prototype.some.call(ts.options, function (o) { return o.value === want; })) ts.value = want;
+        e.target.setAttribute('data-prev', e.target.value);
+      }
+      if (mform.getAttribute('data-form') === 'member') refreshMemberDues(mform);
+      return;
+    }
     if (e.target.id === 'u-industry') {
       var ot = document.getElementById('u-industry-other');
       if (ot) { ot.hidden = e.target.value !== '__other'; if (!ot.hidden) ot.focus(); }
