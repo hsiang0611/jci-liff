@@ -16,8 +16,8 @@
    * 後端（Apps Script）也有修改時，再把 Schema.gs 的 APP_VERSION 與下面的 MIN_BACKEND_VERSION 改成同一個值；
    * 只改前端畫面時不用動後端，也不會出現「後端還是舊版本」。
    */
-  var APP_VERSION = '2026.12.28.4';
-  var MIN_BACKEND_VERSION = '2026.12.28.4';
+  var APP_VERSION = '2026.12.28.5';
+  var MIN_BACKEND_VERSION = '2026.12.28.5';
   window.APP_VERSION = APP_VERSION;
 
   /**
@@ -3018,6 +3018,7 @@
       if (x.unknownClass) body = '<p class="hint">「會費標準」裡沒有「' + esc(x.cls) + '」這種身分，請洽財務長。</p>';
       else if (x.required) body = duesItemsHtml(x.items, x.amount, x.note) + (x.borrowed && x.standardLabel ? '<p class="hint">' + esc(x.standardLabel) + '</p>' : '');
       if (paidLine) body += '<p class="dues-paid">' + esc(paidLine) + '</p>';
+      if (x.paid && x.paid.receipt) body += '<button type="button" class="btn btn-ghost btn-block" data-go="receipt/' + x.year + '">' + icon('doc') + '看電子收據</button>';
       return '<div class="dues-year">' + head + body + '</div>';
     }).join('');
     return '<section class="block card dues-me"><div class="block-head"><h2>會費</h2></div>' + rows +
@@ -3081,6 +3082,59 @@
           : (m.required ? '<span class="pill is-alert">未繳</span>' : '<span class="pill is-muted">免繳</span>') + (m.amount ? '<span class="bound">' + money(m.amount) + '</span>' : '')) + '</div></button>';
     }).join('') + '</div>';
   }
+  /** 登錄繳費時要不要傳收據：第一次登錄預設傳；已登錄的要重傳才勾 */
+  function receiptOption(m, p) {
+    if (S.backendOld || !S.pushReady) return '';
+    if (!m.bound) return '<p class="hint">' + esc(m.name) + ' 還沒綁定 LINE，不能傳送電子收據。登錄後可以打開收據截圖給他。</p>';
+    var sent = p && p.receipt && p.receipt.sentAt;
+    return '<label class="check"><input type="checkbox" name="receipt"' + (p ? '' : ' checked') + '><span>' + (sent ? '重新傳送' : '傳送') + '電子收據給 ' + esc(m.name) +
+      '<small>' + (sent ? '上次傳送：' + esc(fmtDate(p.receipt.sentAt)) + '。' : '') + '用 LINE 傳給本人，用掉 1 則訊息額度</small></span></label>';
+  }
+  /** 25100 → 貳萬伍仟壹佰 */
+  function cnMoney(n) {
+    var D = '零壹貳參肆伍陸柒捌玖', U = ['', '拾', '佰', '仟'];
+    n = Math.round(Number(n) || 0);
+    if (!n) return '零';
+    var part = function (x) {
+      var out = '', zero = false;
+      for (var i = 3; i >= 0; i--) {
+        var d = Math.floor(x / Math.pow(10, i)) % 10;
+        if (d) { out += (zero && out ? '零' : '') + D.charAt(d) + U[i]; zero = false; } else zero = true;
+      }
+      return out;
+    };
+    var hi = Math.floor(n / 10000), lo = n % 10000;
+    return (hi ? part(hi) + '萬' : '') + (lo ? (hi && lo < 1000 ? '零' : '') + part(lo) : '');
+  }
+  function receiptPaper(x) {
+    var t = tp(x.paidAt);
+    var items = x.items.length ? x.items : [{ name: x.roc + ' 年度會費', amount: x.total || x.amount }];
+    return '<article class="receipt"><header>' + logo('receipt-logo') + '<div><p>' + esc(CFG.ORG_NAME || '') + '</p><h2>電子收據</h2></div></header>' +
+      '<dl class="receipt-meta"><div><dt>收據編號</dt><dd>' + esc(x.no || '—') + '</dd></div><div><dt>繳費日期</dt><dd>民國 ' + (t.y - 1911) + ' 年 ' + t.m + ' 月 ' + t.d + ' 日</dd></div>' +
+      (x.method ? '<div><dt>繳費方式</dt><dd>' + esc(x.method) + '</dd></div>' : '') + '</dl>' +
+      '<p class="receipt-to">茲收到　<b>' + esc(x.name) + '</b>　' + x.roc + ' 年度會費' + (x.cls ? '（' + esc(x.cls) + '）' : '') + '</p>' +
+      '<table><thead><tr><th>項目</th><th>金額</th></tr></thead><tbody>' + items.map(function (i) { return '<tr><td>' + esc(i.name) + '</td><td>' + Number(i.amount).toLocaleString('en-US') + '</td></tr>'; }).join('') + '</tbody>' +
+      '<tfoot>' + (x.total && x.total !== x.amount ? '<tr class="due"><td>應收合計</td><td>' + x.total.toLocaleString('en-US') + '</td></tr>' : '') +
+      '<tr class="sum"><td>實收總金額</td><td>' + money(x.amount) + '</td></tr></tfoot></table>' +
+      '<p class="receipt-cn">新臺幣 ' + cnMoney(x.amount) + ' 元整</p>' +
+      '<footer><span>經手人　' + esc(x.by || '—') + '</span><span class="receipt-stamp" aria-label="已收訖">已收訖</span></footer></article>';
+  }
+  /** 收據頁：receipt/2027 是自己的；receipt/2027/M001 是財務長看會員的 */
+  function viewReceipt(r) {
+    var year = Number(r.a) || 0, x = null, mine = !r.b;
+    if (mine) x = ((S.me && S.me.receipts) || []).filter(function (y) { return y.year === year; })[0];
+    else {
+      if (!perm('duesManage')) return forbidden();
+      var d = ensure('dues:' + year, function () { return Api.call('dues', { year: year }); });
+      if (!d) return topbar({ back: 'admin/dues', title: '電子收據' }) + '<main class="view">' + skeleton(4) + '</main>';
+      if (d.__error) return topbar({ back: 'admin/dues', title: '電子收據' }) + '<main class="view">' + errorBlock(d.__error) + '</main>';
+      var m = d.members.filter(function (y) { return y.id === r.b; })[0];
+      x = m && m.paid && m.paid.receipt;
+    }
+    var html = topbar({ back: mine ? 'me' : 'admin/dues', title: '電子收據' }) + '<main class="view">';
+    if (!x) return html + empty('找不到這張收據', mine ? '繳費紀錄可能已經更正，請洽財務長。' : '這位會員沒有登錄金額的繳費紀錄。') + '</main>';
+    return html + receiptPaper(x) + '<p class="hint receipt-hint">可以直接截圖保存。' + (mine ? '內容有誤請洽財務長。' : '') + '</p></main>';
+  }
   function duesSheet(m, year) {
     var p = m.paid;
     var today = tp(new Date().toISOString());
@@ -3095,8 +3149,10 @@
       field('方式', '<select id="du-method" name="method">' + ['轉帳', '現金', '其他'].map(function (x) {
         return '<option' + (x === method ? ' selected' : '') + '>' + x + '</option>';
       }).join('') + '</select>', '', 'du-method') +
-      field('備註（選填）', '<input id="du-note" name="note" maxlength="100" value="' + esc(p ? p.note : '') + '" placeholder="例如：轉帳末五碼 12345">', '', 'du-note') +
+      field('備註（選填，不會印在收據上）', '<input id="du-note" name="note" maxlength="100" value="' + esc(p ? p.note : '') + '" placeholder="例如：轉帳末五碼 12345">', '', 'du-note') +
+      receiptOption(m, p) +
       '<div class="form-actions"><button type="submit" class="btn btn-primary btn-block">' + (p ? '更新繳費紀錄' : '登錄為已繳') + '</button></div>' +
+      (p && p.receipt ? '<button type="button" class="btn btn-ghost btn-block" data-act="receiptOpen" data-id="' + esc(m.id) + '" data-year="' + year + '">' + icon('doc') + '看電子收據</button>' : '') +
       (p ? '<button type="button" class="btn btn-ghost is-danger btn-block" data-act="duesUnpay" data-id="' + esc(m.id) + '" data-year="' + year + '">改回未繳</button>' : '') + '</form>';
   }
 
@@ -3182,7 +3238,7 @@
   var VIEWS = {
     home: viewHome, events: viewEvents, event: viewEvent, 'event-edit': viewEventEdit,
     news: function (r) { return r.a ? viewNewsItem(r) : viewNews(); },
-    'news-edit': viewNewsEdit, directory: viewDirectory, me: viewMe, checkin: viewCheckin,
+    'news-edit': viewNewsEdit, directory: viewDirectory, me: viewMe, receipt: viewReceipt, checkin: viewCheckin,
     docs: viewDocs, 'doc-edit': viewDocEdit,
     meetings: viewMeetings, meeting: viewMeeting, 'meeting-edit': viewMeetingEdit,
     polls: viewPolls, poll: viewPoll, 'poll-edit': viewPollEdit, officers: viewOfficers, join: viewJoin,
@@ -4119,11 +4175,15 @@
       var m = d && d.members ? d.members.filter(function (x) { return x.id === el.getAttribute('data-id'); })[0] : null;
       if (m) openSheet(duesSheet(m, year), '登錄會費');
     },
+    receiptOpen: function (el) {
+      closeSheet();
+      go('receipt/' + el.getAttribute('data-year') + '/' + el.getAttribute('data-id'));
+    },
     duesUnpay: function (el) {
       var id = el.getAttribute('data-id'), year = Number(el.getAttribute('data-year'));
       closeSheet();
       setTimeout(function () {
-        confirmSheet({ title: '改回未繳？', body: '這筆 ' + year + ' 年度的繳費紀錄會刪除。', ok: '改回未繳', danger: true }).then(function (fd) {
+        confirmSheet({ title: '改回未繳？', body: '這筆 ' + (year - 1911) + ' 年度的繳費紀錄會刪除，收據也會失效。已經傳到對方 LINE 的收據收不回來，請另外告知本人。', ok: '改回未繳', danger: true }).then(function (fd) {
           if (!fd) return;
           return Api.call('setDues', { year: year, memberId: id, paid: false }).then(function (res) {
             S.cache['dues:' + year] = res;
@@ -4559,12 +4619,16 @@
     dues: function (form, btn) {
       var fd = new FormData(form);
       var year = Number(fd.get('year'));
-      var data = { year: year, memberId: fd.get('memberId'), paid: true, amount: fd.get('amount'), paidAt: fd.get('paidAt'), method: fd.get('method'), note: fd.get('note') };
+      var data = { year: year, memberId: fd.get('memberId'), paid: true, amount: fd.get('amount'), paidAt: fd.get('paidAt'), method: fd.get('method'), note: fd.get('note'), receipt: !!fd.get('receipt') };
+      if (data.receipt && !(Number(data.amount) > 0)) { toast('要傳送收據，請先填金額', 'error'); form.elements.amount.focus(); return; }
       busy(btn, Api.call('setDues', data)).then(function (res) {
+        var rc = res.receipt;
+        delete res.receipt;
         S.cache['dues:' + year] = res;
         closeSheet();
         render();
-        toast('已登錄');
+        if (rc && rc.status !== 'sent') toast('已登錄。' + rc.message, 'error');
+        else toast(rc ? '已登錄，電子收據已傳給本人' : '已登錄');
         if (S.me.member && data.memberId === S.me.member.id) Api.call('init').then(function (d) { S.me = d.me; }).catch(function () {});
       }).catch(fail);
     },

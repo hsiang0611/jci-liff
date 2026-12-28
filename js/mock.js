@@ -386,7 +386,13 @@ window.Mock = (function () {
     db.spouses[m.id] = { name: String(x.name || '').trim(), birthday: x.birthday === undefined ? old.birthday : x.birthday };
   }
   function duesRec(year, id) { return db.dues.filter(function (r) { return r.year === year && r.memberId === id; })[0] || null; }
-  function paidOut(r) { return r ? { amount: r.amount, paidAt: r.paidAt, method: r.method, note: r.note, recordedBy: r.recordedBy } : null; }
+  function paidOut(r) { return r ? { amount: r.amount, paidAt: r.paidAt, method: r.method, note: r.note, recordedBy: r.recordedBy, receipt: receiptOut(r) } : null; }
+  function receiptOut(r) {
+    if (!r || r.amount === null) return null;
+    var m = membersById(r.memberId), c = m && duesClassOf(m, duesRules(r.year), r.year), s = r.snap || { cls: c ? c.cls : '', items: c && c.rule ? c.rule.items : [], total: c && c.rule ? c.rule.total : 0 };
+    if (!r.no) r.no = (r.year - 1911) + '-' + ('00' + (db.receiptSeq = (db.receiptSeq || 0) + 1)).slice(-3);
+    return { no: r.no, year: r.year, roc: r.year - 1911, name: r.name, cls: s.cls, items: s.items, total: s.total, amount: r.amount, paidAt: r.paidAt, method: r.method, by: r.recordedBy, sentAt: r.sentAt || '' };
+  }
   function memberDues(m) {
     var cy = new Date().getFullYear(), years = [cy], out = [];
     if (new Date().getMonth() + 1 >= 10) years.push(cy + 1);
@@ -460,7 +466,7 @@ window.Mock = (function () {
       role: c.roleName, level: c.level, perms: clone(c.perms),
       member: c.member ? { id: c.member.id, name: c.member.name, phone: c.member.phone, title: c.member.title, company: c.member.company, industry: c.member.industry,
         email: c.member.email, birthday: c.member.birthday, joinYear: c.member.joinYear, phoneConsent: c.member.phoneConsent || '', emailConsent: c.member.emailConsent || '', spouse: spouseOut(c.member), shop: shopOut(c.member) } : null,
-      dues: c.member ? memberDues(c.member) : [],
+      dues: c.member ? memberDues(c.member) : [], receipts: c.member ? db.dues.filter(function (r) { return r.memberId === c.member.id; }).map(receiptOut).filter(Boolean) : [],
       attendance: c.member ? memberAttendance(c.member.id, attendanceIndex(new Date().getFullYear())) : null,
       progress: c.member ? progressFor(c.member) : null,
       pendingRequest: !c.member && pend ? { id: pend.id, name: pend.name, createdAt: pend.createdAt } : null
@@ -1098,7 +1104,15 @@ window.Mock = (function () {
       var row = { year: year, memberId: m.id, name: m.name, amount: amt === '' ? null : Number(amt), paidAt: paidAt.toISOString(), method: d.method || '', note: d.note || '', recordedBy: c.member.name };
       if (rec) Object.assign(rec, row); else db.dues.push(row);
       audit(c, '登錄會費', m.name + '（' + m.id + '）', (year - 1911) + ' 年度' + (row.amount !== null ? ' ' + row.amount + ' 元' : '') + (row.method ? '　' + row.method : ''));
-      return duesList(c, year);
+      var saved = duesRec(year, m.id), rc = null;
+      saved.snap = null;
+      if (d.receipt === true) {
+        if (!m.lineUid) rc = { status: 'unbound', message: m.name + ' 還沒綁定 LINE，收據沒有傳送' };
+        else { saved.sentAt = new Date().toISOString(); rc = { status: 'sent', message: '' }; }
+      }
+      var res = duesList(c, year);
+      if (rc) res.receipt = rc;
+      return res;
     },
     calendarFeed: function (c, d) {
       if (!c.member) throw err('FORBIDDEN', '請先完成會員綁定');
