@@ -16,8 +16,8 @@
    * 後端（Apps Script）也有修改時，再把 Schema.gs 的 APP_VERSION 與下面的 MIN_BACKEND_VERSION 改成同一個值；
    * 只改前端畫面時不用動後端，也不會出現「後端還是舊版本」。
    */
-  var APP_VERSION = '2026.12.28.5';
-  var MIN_BACKEND_VERSION = '2026.12.28.5';
+  var APP_VERSION = '2026.12.29.2';
+  var MIN_BACKEND_VERSION = '2026.12.29.2';
   window.APP_VERSION = APP_VERSION;
 
   /**
@@ -1906,8 +1906,7 @@
 
   function profileSection(me) {
     var m = me.member, a = me.attendance;
-    var rows = [['公司／職業', m.company], ['行業', m.industry], ['Email', m.email], ['生日', m.birthday ? m.birthday.replace(/-/g, '/') : ''],
-      ['配偶', m.spouse ? (m.spouse.name || '姓名未填') + (m.spouse.month ? '（生日 ' + m.spouse.month + '/' + m.spouse.day + '）' : '') : '']];
+    var rows = [['公司／職業', m.company], ['行業', m.industry], ['Email', m.email], ['生日', m.birthday ? m.birthday.replace(/-/g, '/') : '']];
     var filled = rows.filter(function (r) { return r[1]; });
     var html = '<section class="block card profile-card"><div class="block-head"><h2>我的資料</h2>' +
       '<button type="button" class="linkbtn" data-act="editMe">' + icon('edit') + '編輯</button></div>';
@@ -1934,7 +1933,7 @@
       '<span>' + esc(me.role) + (me.member && extraTitle(me.member.title, me.role) ? '　' + esc(me.member.title) : '') + '</span>' +
       (me.member ? '<span class="muted">LINE：' + esc(me.lineName) + '</span>' : '') + '</div></section>';
     html += bindSection();
-    if (me.member) html += progressSection(me) + profileSection(me) + duesSection(me) + shopSection(me);
+    if (me.member) html += progressSection(me) + profileSection(me) + familySection(me) + duesSection(me) + shopSection(me);
     html += friendNotice();
 
     var mine = S.events.filter(function (e) { return e.myReg && !isPast(e); });
@@ -2286,22 +2285,63 @@
     if (!box || !m) return;
     box.innerHTML = memberDuesBox({ title: formTitle(form), role: form.elements.role.value, duesClass: form.elements.duesClass ? form.elements.duesClass.value : '', joinYear: m.joinYear });
   }
-  /** 已婚＋配偶姓名、生日（會員管理、我的資料共用） */
-  function spouseFields(sp, id) {
+  /** 婚姻狀況＋配偶資料（會員管理、「我的 → 婚姻與配偶」共用）。id：u = 本人、m = 會員管理 */
+  function spouseFields(m, id) {
     if (S.backendOld) return '';   // 舊後端不會存這些欄位，先不顯示，免得填了沒存到
-    var mdOnly = sp && !sp.birthday && sp.month;
-    return '<div class="spouse"><label class="check"><input type="checkbox" name="married" data-married' + (sp ? ' checked' : '') + '><span>已婚<small>' + (id === 'u' ? '登記另一半的姓名與生日，生日時本會會準備祝福；只有你、會長、秘書處和財務長看得到' : '只有本人、會長、秘書處和財務長看得到，不會出現在通訊錄') + '</small></span></label>' +
-      '<div class="spouse-more" data-spouse' + (sp ? '' : ' hidden') + '>' +
+    var sp = m.spouse, self = id === 'u', mdOnly = sp && !sp.birthday && sp.month, today = new Date().toISOString().slice(0, 10);
+    var opts = [['已婚', '已婚'], ['未婚', '未婚'], ['', self ? '不提供' : '未填']];
+    return '<div class="spouse"><fieldset class="field"><legend>婚姻狀況</legend><div class="radios">' + opts.map(function (o) {
+      return '<label><input type="radio" name="marital" value="' + o[0] + '" data-marital' + (m.marital === o[0] && (o[0] || !self) ? ' checked' : '') + '>' + o[1] + '</label>';
+    }).join('') + '</div></fieldset>' +
+      '<div class="spouse-more" data-spouse' + (m.marital === '已婚' ? '' : ' hidden') + '>' +
       field('配偶姓名', '<input id="' + id + '-sp-name" name="spouseName" maxlength="30" autocomplete="off" value="' + esc(sp ? sp.name : '') + '">', '', id + '-sp-name') +
-      field('配偶生日', '<input id="' + id + '-sp-bday" name="spouseBirthday" type="date" value="' + esc(sp ? sp.birthday : '') + '" max="' + new Date().toISOString().slice(0, 10) + '"' + (mdOnly ? ' data-md="1"' : '') + '>',
-        mdOnly ? '目前登記 ' + sp.month + ' 月 ' + sp.day + ' 日（沒有年份），要改再選日期' : '', id + '-sp-bday') + '</div></div>';
+      field('配偶生日', '<input id="' + id + '-sp-bday" name="spouseBirthday" type="date" value="' + esc(sp ? sp.birthday : '') + '" max="' + today + '"' + (mdOnly ? ' data-md="1"' : '') + '>',
+        mdOnly ? '目前登記 ' + sp.month + ' 月 ' + sp.day + ' 日（沒有年份），要改再選日期' : '', id + '-sp-bday') + '</div>' +
+      (sp ? '<p class="hint is-warn" data-spouse-del hidden>儲存後，已登記的配偶姓名、生日會一起刪除。</p>' : '') +
+      '<p class="hint">' + (self ? '只有你、會長、秘書處和財務長看得到，不會出現在通訊錄。填寫前請先徵得另一半同意。' : '只有本人、會長、秘書處和財務長看得到，不會出現在通訊錄。') + '</p></div>';
   }
+  /** 沒選婚姻狀況時回傳 null */
   function readSpouse(form) {
-    if (!form.elements.married) return undefined;
-    if (!form.elements.married.checked) return { married: false };
-    var out = { married: true, name: form.elements.spouseName.value.trim() }, b = form.elements.spouseBirthday;
+    if (!form.elements.marital) return undefined;
+    var on = form.querySelector('[name="marital"]:checked');
+    if (!on) return null;
+    if (on.value !== '已婚') return { marital: on.value, married: false };
+    var out = { marital: '已婚', married: true, name: form.elements.spouseName.value.trim() }, b = form.elements.spouseBirthday;
     if (b.value || !b.hasAttribute('data-md')) out.birthday = b.value;
     return out;
+  }
+  function sameSpouse(x, m) {
+    var sp = m.spouse || { name: '', birthday: '' };
+    if (x.marital !== (m.marital || '')) return false;
+    return !x.married || (x.name === sp.name && (x.birthday === undefined || x.birthday === sp.birthday));
+  }
+  /** 「我的」頁的婚姻與配偶 */
+  function familySection(me) {
+    if (S.backendOld) return '';
+    var m = me.member, sp = m.spouse || {}, ymd = function (s) { return s ? s.replace(/-/g, '/') : ''; };
+    var html = '<section class="block card family-card"><div class="block-head"><h2>婚姻與配偶</h2>' +
+      (m.marital ? '<button type="button" class="linkbtn" data-act="editFamily">' + icon('edit') + '編輯</button>' : '') + '</div>';
+    if (!m.marital) {
+      return html + '<p class="muted">還沒填寫。已婚的話，可以登記另一半的姓名和生日，本會好準備生日祝福。</p>' +
+        '<button type="button" class="btn btn-ghost btn-block" data-act="editFamily">填寫</button></section>';
+    }
+    var rows = [['婚姻狀況', m.marital]];
+    if (m.marital === '已婚') rows.push(['配偶姓名', sp.name], ['配偶生日', ymd(sp.birthday) || (sp.month ? sp.month + '/' + sp.day : '')]);
+    return html + '<dl class="kv">' + rows.map(function (r) { return '<div><dt>' + r[0] + '</dt><dd' + (r[1] ? '' : ' class="muted"') + '>' + esc(r[1] || '未填') + '</dd></div>'; }).join('') + '</dl></section>';
+  }
+  function openFamily(welcome) {
+    var m = S.me && S.me.member;
+    if (!m || S.backendOld) return;
+    openSheet('<h2 class="sheet-title">' + (welcome ? '綁定完成，再補一項資料' : '婚姻與配偶') + '<small>' + (welcome ? '之後可以在「我的 → 婚姻與配偶」修改' : '可以隨時修改') + '</small></h2>' +
+      '<form class="form" data-form="updateSpouse" novalidate>' + spouseFields(m, 'u') +
+      '<div class="form-actions"><button type="submit" class="btn btn-primary btn-block">儲存</button>' +
+      (welcome ? '<button type="button" class="btn btn-ghost btn-block family-later" data-act="closeSheet">之後再填</button>' : '') + '</div></form>', '婚姻與配偶');
+  }
+  /** 剛綁定完成：還沒填婚姻狀況的人，順便請他填 */
+  function askFamily() {
+    if (S.backendOld || !S.me || !S.me.member || S.me.member.marital) return false;
+    openFamily(true);
+    return true;
   }
 
   /* 會嫂、姑爺生日（已婚會員的另一半） */
@@ -2311,7 +2351,7 @@
     var html = topbar({ back: 'me', title: '會嫂、姑爺生日' }) + '<main class="view">';
     if (!d) return html + skeleton(5) + '</main>';
     if (d.__error) return html + errorBlock(d.__error) + '</main>';
-    if (!d.list.length) return html + empty('還沒有配偶資料', perm('memberManage') ? '到「會員管理」編輯會員、勾選「已婚」，或在試算表的「會員配偶」工作表填寫。會員也可以在「我的資料」自己填。' : '會員可以在「我的資料」自己填，或請秘書處登錄。') + '</main>';
+    if (!d.list.length) return html + empty('還沒有配偶資料', perm('memberManage') ? '到「會員管理」編輯會員、婚姻狀況選「已婚」，或在試算表的「會員配偶」工作表填寫。會員也可以在「我的 → 婚姻與配偶」自己填。' : '會員可以在「我的 → 婚姻與配偶」自己填，或請秘書處登錄。') + '</main>';
     var now = d.list.filter(function (x) { return x.month === d.month; });
     html += '<section class="block sp-now"><div class="block-head"><h2>' + d.month + ' 月生日<small>' + now.length + ' 位</small></h2>' +
       (now.length ? '<button type="button" class="linkbtn" data-act="copySpouses">' + icon('copy') + '複製名單</button>' : '') + '</div>' +
@@ -2356,7 +2396,7 @@
         S.duesClasses.concat(S.duesClasses.indexOf('免收') < 0 ? ['免收'] : []).map(function (c) { return '<option' + (c === m.duesClass ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') +
         (m.duesClass && m.duesClass !== '免收' && S.duesClasses.indexOf(m.duesClass) < 0 ? '<option selected>' + esc(m.duesClass) + '</option>' : '') + '</select>',
         '只影響這個人，例如理事同時是 OB 會兄', 'm-dues') + '</details>' : '') +
-      spouseFields(m.spouse, 'm') +
+      spouseFields(m, 'm') +
       '<label class="check"><input type="checkbox" name="disabled"' + (m.status === '停用' ? ' checked' : '') + '><span>停用這位會員<small>停用後只能看到公開內容，也不會收到會員推播</small></span></label>' +
       '<div class="form-actions"><button type="submit" class="btn btn-primary btn-block">儲存</button></div></form>' +
       '<div class="sheet-sub"><p><b>LINE 綁定</b>　' + (m.bound ? esc(m.lineName || '已綁定') + '（' + fmtDate(m.boundAt) + '）' : '尚未綁定') + '</p>' +
@@ -3669,9 +3709,10 @@
         field('公司／職業', '<input id="u-company" name="company" maxlength="60" value="' + esc(m.company) + '" autocomplete="organization">', '', 'u-company') +
         field('行業', sel, '會友在通訊錄可以依行業找到你', 'u-industry') +
         field('Email', '<input id="u-email" name="email" type="email" inputmode="email" maxlength="80" value="' + esc(m.email) + '" autocomplete="email">', '', 'u-email') +
-        field('生日', '<input id="u-birthday" name="birthday" type="date" value="' + esc(m.birthday) + '" max="' + new Date().toISOString().slice(0, 10) + '">', '生日當天會收到祝福；首頁的「本月壽星」只顯示月日，不顯示年份', 'u-birthday') + spouseFields(m.spouse, 'u') +
+        field('生日', '<input id="u-birthday" name="birthday" type="date" value="' + esc(m.birthday) + '" max="' + new Date().toISOString().slice(0, 10) + '">', '生日當天會收到祝福；首頁的「本月壽星」只顯示月日，不顯示年份', 'u-birthday') +
         '<div class="form-actions"><button type="submit" class="btn btn-primary btn-block">儲存</button></div></form>', '編輯我的資料');
     },
+    editFamily: function () { openFamily(false); },
     phoneConsent: function () {
       var m = S.me.member;
       if (!m) return;
@@ -4425,7 +4466,7 @@
       busy(btn, Api.call('bind', { name: name, phone: phone })).then(function (res) {
         if (res.status === 'bound') {
           S.bindResult = null;
-          return reloadAll().then(function () { go('home', true); toast('綁定完成，歡迎回來'); });
+          return reloadAll().then(function () { go('home', true); if (!askFamily()) toast('綁定完成，歡迎回來'); });
         }
         S.bindResult = { name: name, phone: phone };
         render();
@@ -4587,9 +4628,10 @@
       var fd = new FormData(form);
       var data = { id: fd.get('id'), role: fd.get('role'), title: formTitle(form), status: fd.get('disabled') === 'on' ? '停用' : '啟用' };
       if (fd.has('duesClass')) data.duesClass = fd.get('duesClass') || '';
-      var hadSpouse = (Array.isArray(S.cache.members) ? S.cache.members : []).some(function (x) { return x.id === data.id && x.spouse; });
+      // 配偶資料有改才送：會員可能剛在自己的手機更新過，別用畫面上的舊資料蓋掉
+      var old = (Array.isArray(S.cache.members) ? S.cache.members : []).filter(function (x) { return x.id === data.id; })[0];
       var sp = readSpouse(form);
-      if (sp && (sp.married || hadSpouse)) data.spouse = sp;
+      if (sp && !sameSpouse(sp, old || {})) data.spouse = sp;
       if (data.id === (S.me.member && S.me.member.id) && (roleLevel(data.role) < S.me.level || data.status === '停用')) {
         toast('為避免把自己鎖在外面，請到試算表修改自己的角色或狀態', 'error');
         return;
@@ -4638,7 +4680,7 @@
       if (!name || !phone) { toast('請填寫姓名與手機', 'error'); return; }
       busy(btn, Api.call('bind', { name: name, phone: phone, note: '［認識我們頁面］' + (fd.get('note') || ''), request: true })).then(function (res) {
         if (res.status === 'bound') {
-          return reloadAll().then(function () { go('home', true); toast('你已經是會員，已完成綁定'); });
+          return reloadAll().then(function () { go('home', true); if (!askFamily()) toast('你已經是會員，已完成綁定'); });
         }
         if (res.me) S.me = res.me;
         render();
@@ -4649,12 +4691,22 @@
       var fd = new FormData(form);
       var industry = fd.get('industrySel') === '__other' ? String(fd.get('industryOther') || '').trim() : (fd.get('industrySel') || '');
       var data = { company: fd.get('company'), industry: industry, email: fd.get('email'), birthday: fd.get('birthday') };
-      var sp = readSpouse(form);
-      if (sp && (sp.married || S.me.member.spouse)) data.spouse = sp;
       busy(btn, Api.call('updateMe', data)).then(function (me) {
         S.me = me;
-        delete S.cache.spouses; delete S.cache.members;
+        delete S.cache.members;
         delete S.cache.directory;
+        closeSheet();
+        render();
+        toast('資料已更新');
+      }).catch(fail);
+    },
+    updateSpouse: function (form, btn) {
+      var sp = readSpouse(form);
+      if (!sp) { toast('請先選婚姻狀況', 'error'); return; }
+      if (sp.married && !sp.name) { toast('請填配偶姓名', 'error'); form.elements.spouseName.focus(); return; }
+      busy(btn, Api.call('updateSpouse', sp)).then(function (me) {
+        S.me = me;
+        delete S.cache.spouses; delete S.cache.members;
         closeSheet();
         render();
         toast('資料已更新');
@@ -4863,10 +4915,10 @@
   document.addEventListener('change', function (e) {
     if (e.target.hasAttribute && e.target.hasAttribute('data-mt-file')) { mtUpload(e.target); return; }
     if (/^(type|term|seq)$/.test(e.target.name || '') && e.target.closest('form[data-form="meeting"]')) { mtMetaChanged(e.target); return; }
-    if (e.target.hasAttribute && e.target.hasAttribute('data-married')) {
-      var sbox = e.target.closest('.spouse').querySelector('[data-spouse]');
-      sbox.hidden = !e.target.checked;
-      if (e.target.checked) sbox.querySelector('input').focus();
+    if (e.target.hasAttribute && e.target.hasAttribute('data-marital')) {
+      var fam = e.target.closest('.spouse'), yes = e.target.value === '已婚', del = fam.querySelector('[data-spouse-del]');
+      fam.querySelector('[data-spouse]').hidden = !yes;
+      if (del) del.hidden = yes;
       return;
     }
     if (e.target.hasAttribute && e.target.hasAttribute('data-title')) {

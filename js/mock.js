@@ -378,9 +378,11 @@ window.Mock = (function () {
     var p = s.birthday.split('-');
     return { name: s.name, birthday: s.birthday, month: Number(p[1]) || 0, day: Number(p[2]) || 0 };
   }
+  function maritalOf(m) { return db.spouses[m.id] ? '已婚' : (m.marital || ''); }
   function saveSpouse(m, x) {
     if (!x) return;
-    if (!x.married) { delete db.spouses[m.id]; return; }
+    m.marital = x.marital === undefined ? (x.married ? '已婚' : '') : x.marital;
+    if (m.marital !== '已婚') { delete db.spouses[m.id]; return; }
     if (x.birthday && Number(x.birthday.slice(0, 4)) > new Date().getFullYear() - 15) throw err('INVALID', '配偶生日的年份請填出生年');
     var old = db.spouses[m.id] || { birthday: '' };
     db.spouses[m.id] = { name: String(x.name || '').trim(), birthday: x.birthday === undefined ? old.birthday : x.birthday };
@@ -465,7 +467,7 @@ window.Mock = (function () {
       uid: c.uid, lineName: c.lineName, picture: '', bound: !!c.member, disabled: c.disabled,
       role: c.roleName, level: c.level, perms: clone(c.perms),
       member: c.member ? { id: c.member.id, name: c.member.name, phone: c.member.phone, title: c.member.title, company: c.member.company, industry: c.member.industry,
-        email: c.member.email, birthday: c.member.birthday, joinYear: c.member.joinYear, phoneConsent: c.member.phoneConsent || '', emailConsent: c.member.emailConsent || '', spouse: spouseOut(c.member), shop: shopOut(c.member) } : null,
+        email: c.member.email, birthday: c.member.birthday, joinYear: c.member.joinYear, phoneConsent: c.member.phoneConsent || '', emailConsent: c.member.emailConsent || '', marital: maritalOf(c.member), spouse: spouseOut(c.member), shop: shopOut(c.member) } : null,
       dues: c.member ? memberDues(c.member) : [], receipts: c.member ? db.dues.filter(function (r) { return r.memberId === c.member.id; }).map(receiptOut).filter(Boolean) : [],
       attendance: c.member ? memberAttendance(c.member.id, attendanceIndex(new Date().getFullYear())) : null,
       progress: c.member ? progressFor(c.member) : null,
@@ -846,7 +848,7 @@ window.Mock = (function () {
   }
   function memberOut(m) {
     var r = BY[m.role], y = planYear(), dc = duesClassOf(m, duesRules(y), y);
-    return { duesCls: dc ? dc.cls : '', duesTotal: dc && dc.rule ? dc.rule.total : 0, duesHow: dc ? dc.how : '', spouse: spouseOut(m), id: m.id, name: m.name, phone: m.phone, role: m.role, level: r ? r.level : 0, roleKnown: !!r, title: m.title, company: m.company, email: m.email,
+    return { duesCls: dc ? dc.cls : '', duesTotal: dc && dc.rule ? dc.rule.total : 0, duesHow: dc ? dc.how : '', marital: maritalOf(m), spouse: spouseOut(m), id: m.id, name: m.name, phone: m.phone, role: m.role, level: r ? r.level : 0, roleKnown: !!r, title: m.title, company: m.company, email: m.email,
       joinYear: m.joinYear, duesClass: m.duesClass || '', status: m.status, bound: !!m.lineUid, lineName: m.lineName, boundAt: m.boundAt, note: '' };
   }
   function membersList() {
@@ -911,6 +913,12 @@ window.Mock = (function () {
       if (b && (!/^\d{4}-\d{2}-\d{2}$/.test(b) || Date.parse(b) > Date.now())) throw err('INVALID', '生日日期不正確');
       saveSpouse(c.member, d.spouse);
       Object.assign(c.member, { company: String(d.company || '').trim().slice(0, 60), industry: String(d.industry || '').trim().slice(0, 30), email: email, birthday: b });
+      return meOut(ctx());
+    },
+    updateSpouse: function (c, d) {
+      if (!c.member) throw err('FORBIDDEN', '請先完成會員綁定');
+      if (d.marital === undefined) throw err('INVALID', '請先選婚姻狀況');
+      saveSpouse(c.member, d);
       return meOut(ctx());
     },
     phoneConsent: function (c, d) {

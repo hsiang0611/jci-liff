@@ -150,7 +150,7 @@ window.Api = (function () {
   var SAFE_TO_REPEAT = {
     init: 1, event: 1, directory: 1, checkin: 1, register: 1, cancelRegistration: 1, setAttendance: 1, vote: 1, poll: 1,
     officers: 1, prospects: 1, members: 1, requests: 1, pushLog: 1, scheduledPushes: 1, attendanceStats: 1, pushPreview: 1,
-    dues: 1, setDues: 1, auditLog: 1, updateMe: 1, phoneConsent: 1, updateShop: 1, setPollStatus: 1, checkinQr: 1
+    dues: 1, setDues: 1, auditLog: 1, updateMe: 1, updateSpouse: 1, phoneConsent: 1, updateShop: 1, setPollStatus: 1, checkinQr: 1
   };
   var RETRY_WAIT = [700, 1600, 3200];
   var onRetry = null;

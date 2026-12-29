@@ -1134,6 +1134,11 @@ input[type=file] { font-size: 14px; }
 .m-except[open] summary { margin-bottom: 8px; }
 .spouse-more { display: grid; gap: 14px; padding: 14px 0 0; }
 .spouse-more[hidden] { display: none; }
+.spouse > .hint { margin: 10px 0 0; }
+.spouse > .hint.is-warn { color: var(--danger); font-weight: 600; }
+.spouse > .hint[hidden] { display: none; }
+.family-card .muted + .btn { margin-top: 12px; }
+.family-later { margin-top: 10px; }
 .sp-now .block-head h2 small, h3.month small { margin-left: 8px; font-weight: 400; }
 .sp-day { flex: none; width: 3em; font: 600 18px/1 var(--num); color: var(--harbor-deep); }
 
